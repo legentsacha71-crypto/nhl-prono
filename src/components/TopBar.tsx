@@ -7,6 +7,7 @@ import {
 } from "@/lib/unreadCount";
 import HomeMenu from "@/components/HomeMenu";
 import { deleteAccount, updateUsername } from "@/app/profil/actions";
+import { signout } from "@/app/login/actions";
 import Logo from "@/components/Logo";
 
 // Le menu (trois barres, à gauche du logo) est présent sur toutes les pages
@@ -23,7 +24,12 @@ export default async function TopBar() {
       <div className="mx-auto flex max-w-md items-center justify-between px-4 py-2">
         <div className="flex items-center gap-2">
           {username && (
-            <HomeMenu username={username} updateUsername={updateUsername} deleteAccount={deleteAccount} />
+            <HomeMenu
+              username={username}
+              updateUsername={updateUsername}
+              deleteAccount={deleteAccount}
+              signout={signout}
+            />
           )}
           <Link
             href="/"

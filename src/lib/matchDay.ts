@@ -204,11 +204,12 @@ export async function loadDayStats(supabase: SupabaseClient, userId: string): Pr
   const stats: Record<string, DayStat> = {};
   for (const row of data ?? []) {
     const day = matchDayKey(row.game_start_time as string);
-    const stat = (stats[day] ??= { count: 0, graded: 0, points: 0, exact: 0 });
+    const stat = (stats[day] ??= { count: 0, graded: 0, good: 0, points: 0, exact: 0 });
     stat.count += 1;
     if (row.points !== null) {
       stat.graded += 1;
       stat.points += Number(row.points);
+      if (Number(row.points) > 0) stat.good += 1;
       if (row.is_exact_score) stat.exact += 1;
     }
   }

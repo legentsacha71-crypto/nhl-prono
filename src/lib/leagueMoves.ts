@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   getLeagueCompetitionRankings,
+  rankOf,
   type Competition,
   type LeagueCompetitionRankings,
-  type RankingEntry,
 } from "./ranking";
 
 // Mouvements dans les classements des ligues entre deux instants : qui est
@@ -55,14 +55,6 @@ export async function snapshotLeagues(
     leagues.map((l) => getLeagueCompetitionRankings(supabase, l.memberIds, l.createdAt, until)),
   );
   return new Map(leagues.map((l, i) => [l.id, rankings[i]]));
-}
-
-// Place d'un joueur : 1 + le nombre de joueurs qui ont strictement plus de
-// points (les ex æquo partagent la même place). null s'il n'est pas classé.
-function rankOf(ranking: RankingEntry[], userId: string): number | null {
-  const me = ranking.find((e) => e.userId === userId);
-  if (!me) return null;
-  return 1 + ranking.filter((e) => e.totalPoints > me.totalPoints).length;
 }
 
 // « (Magnus) » après le nom de la ligue quand le joueur y est classé dans les

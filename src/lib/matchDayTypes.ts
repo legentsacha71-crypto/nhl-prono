@@ -39,8 +39,9 @@ export type LeagueDay = {
 
 export type MatchDay = { day: string; nhl: LeagueDay; magnus: LeagueDay };
 
-// Bilan d'un jour pour le bandeau : pronos, et points des pronos notés.
-export type DayStat = { count: number; graded: number; points: number; exact: number };
+// Bilan d'un jour (bandeau des jours, accueil) : pronos, pronos notés, bons
+// pronos (des points), points et scores exacts.
+export type DayStat = { count: number; graded: number; good: number; points: number; exact: number };
 
 const DAY_TITLE = new Intl.DateTimeFormat("fr-FR", {
   weekday: "long",

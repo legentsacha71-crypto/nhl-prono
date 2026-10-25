@@ -90,6 +90,24 @@ export async function getRanking(
   );
 }
 
+// Classement général tel qu'il était à `until` (seuls comptent les matchs
+// commencés avant) : flèche ▲▼ de « Ta place » sur l'accueil.
+export async function getRankingUntil(
+  supabase: SupabaseClient,
+  until: Date
+): Promise<RankingEntry[]> {
+  const rows = await fetchTotals(supabase, { range: { start: new Date(0), end: until } });
+  return toRanking(rows, (row) => Number(row.week_nhl_points) + Number(row.week_magnus_points));
+}
+
+// Place d'un joueur : 1 + le nombre de joueurs qui ont strictement plus de
+// points (les ex æquo partagent la même place). null s'il n'est pas classé.
+export function rankOf(ranking: RankingEntry[], userId: string): number | null {
+  const me = ranking.find((e) => e.userId === userId);
+  if (!me) return null;
+  return 1 + ranking.filter((e) => e.totalPoints > me.totalPoints).length;
+}
+
 // Gagnant(s) d'un classement de semaine : le meilleur score, s'il est
 // strictement positif (ex æquo : tous les joueurs à égalité, 3 au maximum).
 export function weekWinners(ranking: RankingEntry[]): RankingEntry[] {

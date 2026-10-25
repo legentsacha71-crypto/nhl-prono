@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   Bell,
+  LogOut,
   BookOpen,
   ChevronRight,
   Menu,
@@ -30,6 +31,7 @@ type HomeMenuProps = {
   username: string;
   updateUsername: (formData: FormData) => Promise<{ error?: string }>;
   deleteAccount: () => Promise<void>;
+  signout: () => Promise<void>;
 };
 
 const noopSubscribe = () => () => {};
@@ -154,7 +156,7 @@ function UsernameForm({
 
 // Bouton "trois traits" en haut à gauche de l'accueil, qui ouvre un panneau
 // latéral : réglages des notifications, règles du jeu, changement de
-// pseudo, suppression du compte.
+// pseudo, déconnexion, suppression du compte.
 // Le panneau est rendu dans <body> (portail) : la barre du haut a un
 // backdrop-blur, qui piégerait sinon un élément `fixed` à l'intérieur de la
 // barre au lieu de couvrir tout l'écran.
@@ -162,6 +164,7 @@ export default function HomeMenu({
   username,
   updateUsername,
   deleteAccount,
+  signout,
 }: HomeMenuProps) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<Section | null>(null);
@@ -266,6 +269,16 @@ export default function HomeMenu({
           >
             <UsernameForm username={username} updateUsername={updateUsername} />
           </MenuSection>
+
+          <form action={signout} className="border-b border-neutral-800">
+            <button
+              type="submit"
+              className="flex w-full items-center gap-3 px-5 py-4 text-left text-sm font-medium text-neutral-100 transition-colors duration-150 active:bg-neutral-800/60"
+            >
+              <LogOut size={20} aria-hidden="true" className="shrink-0" />
+              <span className="flex-1">Se déconnecter</span>
+            </button>
+          </form>
 
           <MenuSection
             id={`${baseId}-delete`}
