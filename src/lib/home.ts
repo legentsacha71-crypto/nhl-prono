@@ -26,10 +26,9 @@ export async function loadPlaces(
   const nightStart = parisLastNightStart();
   // Classement général et classements des ligues en parallèle.
   const generalPromise = Promise.all([getRanking(supabase), getRankingUntil(supabase, nightStart)]).then(
-    ([now, before]) => {
-      const playing = now.filter((e) => e.totalPoints > 0);
-      return place(rankOf(before, userId), rankOf(now, userId), playing.length || now.length);
-    },
+    // Tous les joueurs inscrits, comme dans l'appli (ceux à 0 point
+    // partagent la dernière place).
+    ([now, before]) => place(rankOf(before, userId), rankOf(now, userId), now.length),
   );
   const leaguesPromise = leaguesOf(supabase, [userId]).then(async (leagues) => {
     const mine = leagues.filter((l) => l.memberIds.includes(userId));
