@@ -16,6 +16,7 @@ import {
   normalizeMagnusAbbrev,
 } from "./magnusTeams";
 import { getFlashscoreMagnusGamesCached } from "./flashscore";
+import { matchDayKey } from "./gameDates";
 
 // Même forme que NhlGame (voir nhl.ts) pour rester compatible avec les
 // composants existants (TeamBadge, PredictionForm, le regroupement par
@@ -229,7 +230,8 @@ export async function getUpcomingGames(): Promise<MagnusGame[]> {
     );
 }
 
-// Saison régulière + séries finales confondues, pour l'onglet "Calendrier"
+// Saison régulière + séries finales confondues, pour les jours de match du
+// bandeau de la page Matchs (/api/game-days)
 // (contrairement à getSeasonSchedule côté NHL, qui exclut les séries
 // éliminatoires faute de dates de début/fin exploitables côté API NHL pour
 // cette période).
@@ -252,4 +254,21 @@ export async function getSeasonSchedule(): Promise<MagnusGame[]> {
     (a, b) =>
       new Date(a.startTimeUTC).getTime() - new Date(b.startTimeUTC).getTime(),
   );
+}
+
+// Matchs Ligue Magnus d'un jour de match (voir matchDayKey) pour le bandeau
+// des jours de la page Matchs, terminés compris (avec leur score).
+export async function getGamesForDay(dayKey: string): Promise<MagnusGame[]> {
+  const competitionId = await getCurrentCompetitionId();
+  if (!competitionId) return [];
+
+  const matches = await getAllSeasonMatches(competitionId, 60);
+  const assigned = matches.filter(isMatchAssigned);
+  const games = await withFlashscoreResults(assigned.map(toGame));
+  return mergeWithStatic(games, assigned, competitionId)
+    .filter((g) => matchDayKey(g.startTimeUTC) === dayKey)
+    .sort(
+      (a, b) =>
+        new Date(a.startTimeUTC).getTime() - new Date(b.startTimeUTC).getTime(),
+    );
 }

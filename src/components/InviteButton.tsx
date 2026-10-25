@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Check, Share2 } from "lucide-react";
-import { hapticTap, nativeShare } from "@/lib/native";
+import { shareOrCopy } from "@/lib/share";
 
 // Inviter des amis dans une ligue : menu de partage du téléphone (WhatsApp,
 // SMS…) — natif dans l'appli, web sinon — ou à défaut copie du message.
@@ -14,22 +14,9 @@ export default function InviteButton({ name, code }: { name: string; code: strin
     // Lien magique : il ouvre l'appli (ou le site) et fait rejoindre la ligue.
     const url = `${window.location.origin}/rejoindre/${code}`;
     const text = `Rejoins ma ligue « ${name} » sur La Nuit Hockey 🏒\nCode : ${code}`;
-    void hapticTap();
-    if (await nativeShare({ title: "La Nuit Hockey", text, url })) return;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: "La Nuit Hockey", text, url });
-        return;
-      } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(`${text}\n${url}`);
+    if ((await shareOrCopy({ title: "La Nuit Hockey", text, url })) === "copied") {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-      window.prompt("Copie ce message pour inviter tes amis :", `${text}\n${url}`);
     }
   }
 

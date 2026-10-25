@@ -14,7 +14,7 @@ export type SlidingTabItem = {
  * les translater horizontalement — pas de rechargement / état de chargement
  * entre les deux. Navigation par appui direct sur un onglet OU par swipe
  * horizontal. Logique extraite de l'ancien ProfileTabs (Général/Stats),
- * maintenant aussi utilisée par la page Matchs (À venir/Calendrier).
+ * maintenant aussi utilisée par la page Matchs (Matchs/Classement).
  */
 export default function SlidingTabs({
   tabs,

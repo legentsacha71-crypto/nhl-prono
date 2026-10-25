@@ -1,6 +1,6 @@
-// Dates et états des matchs, à l'heure de Paris : partagés par l'onglet
-// Matchs (src/app/matches/page.tsx) et le calendrier de saison
-// (src/lib/calendarMonths.ts, servi par /api/calendar/[league]).
+// Dates et états des matchs, à l'heure de Paris : partagés par la page
+// Matchs (src/app/matches/page.tsx, bandeau des jours) et les jours de match
+// de la saison (/api/game-days).
 
 // Forme commune à NhlGame (src/lib/nhl.ts) et MagnusGame (src/lib/magnus.ts)
 // — les deux types sont structurellement identiques par conception, donc les
@@ -19,6 +19,9 @@ export type Game = {
   isProvisional?: boolean;
   // Côté Magnus : match en cours sans score en direct (voir magnus.ts).
   scoreUnavailable?: boolean;
+  // Côté NHL : match terminé en prolongation ou aux tirs au but (le score
+  // final compte alors le but décisif, pas le temps réglementaire).
+  endedIn?: "OT" | "SO";
 };
 
 // Construire un Intl.DateTimeFormat coûte bien plus cher que de s'en servir :
@@ -72,7 +75,28 @@ export function isLive(game: Game): boolean {
 }
 
 export function isFinished(game: Game): boolean {
-  return game.gameState === "OFF";
+  return game.gameState === "OFF" || game.gameState === "FINAL";
+}
+
+// Jour de match (AAAA-MM-JJ) : la date à Paris, sauf pour les matchs qui
+// commencent avant 8 h, rangés avec la soirée de la veille. Les matchs NHL
+// de 1 h du matin font ainsi partie du même jour que les matchs Magnus de
+// 20 h, comme on les vit (bandeau des jours de la page Matchs).
+const MATCH_DAY_SHIFT_MS = 8 * 60 * 60 * 1000;
+
+export function matchDayKey(iso: string): string {
+  return PARIS_DATE_KEY_FORMAT.format(new Date(new Date(iso).getTime() - MATCH_DAY_SHIFT_MS));
+}
+
+// Jour AAAA-MM-JJ décalé de `days` jours.
+export function addDays(dayKey: string, days: number): string {
+  const date = new Date(`${dayKey}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function isDayKey(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 }
 
 // "Ce soir · 20:30", "Cette nuit · 01:00", "Demain · 19:00", "ven. 17 oct. · 01:00".

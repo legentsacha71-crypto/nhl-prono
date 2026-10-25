@@ -1,10 +1,12 @@
 import { nhlFetch } from "./nhlFetch";
+import { addDays, matchDayKey } from "./gameDates";
 export type NhlGame = {
   id: number;
   startTimeUTC: string;
   gameState: string;
   awayTeam: { abbrev: string; name: string; score?: number };
   homeTeam: { abbrev: string; name: string; score?: number };
+  endedIn?: "OT" | "SO";
 };
 
 type NhlTeam = {
@@ -22,6 +24,7 @@ type NhlApiGame = {
   gameType: number;
   awayTeam: NhlTeam;
   homeTeam: NhlTeam;
+  gameOutcome?: { lastPeriodType?: string };
 };
 
 type NhlScheduleResponse = {
@@ -33,7 +36,9 @@ type NhlScheduleResponse = {
 const NHL_PRESEASON_GAME_TYPE = 1;
 
 function toGame(g: NhlApiGame): NhlGame {
+  const lastPeriod = g.gameOutcome?.lastPeriodType;
   return {
+    ...(lastPeriod === "OT" || lastPeriod === "SO" ? { endedIn: lastPeriod } : {}),
     id: g.id,
     startTimeUTC: g.startTimeUTC,
     gameState: g.gameState,
@@ -131,8 +136,8 @@ export async function getRegularSeasonStartDate(): Promise<string | null> {
 }
 
 // Récupère tous les matchs de la saison régulière (environ 1300 matchs)
-// pour l'onglet "Calendrier". L'API NHL ne renvoie qu'une semaine glissante
-// de 7 jours par appel (endpoint /schedule/{date}) : plutôt que d'enchaîner
+// pour les jours de match du bandeau de la page Matchs (/api/game-days).
+// L'API NHL ne renvoie qu'une semaine glissante de 7 jours par appel (endpoint /schedule/{date}) : plutôt que d'enchaîner
 // les appels un par un en suivant nextStartDate (lent), on calcule
 // nous-mêmes toutes les dates de début de semaine entre le début et la fin
 // de saison régulière, puis on lance tous les appels en parallèle.
@@ -179,4 +184,25 @@ export async function getSeasonSchedule(): Promise<NhlGame[]> {
       (a, b) =>
         new Date(a.startTimeUTC).getTime() - new Date(b.startTimeUTC).getTime(),
     );
+}
+
+// Matchs d'un jour de match (voir matchDayKey) pour le bandeau des jours de
+// la page Matchs : passés (avec leur score), en cours ou à venir. Ils sont
+// tous dans la semaine de l'API qui commence ce jour-là (date américaine).
+// Les jours passés changent rarement : gardés une heure ; les autres, une
+// minute.
+export async function getGamesForDay(dayKey: string, todayKey: string): Promise<NhlGame[]> {
+  const settled = dayKey < addDays(todayKey, -1);
+  const res = await nhlFetch(`schedule/${dayKey}`, {
+    next: { revalidate: settled ? 3600 : 60 },
+  });
+  if (!res.ok) {
+    throw new Error(`Erreur API NHL: ${res.status}`);
+  }
+  const data: NhlScheduleResponse = await res.json();
+  return data.gameWeek
+    .flatMap((day) => day.games)
+    .filter((g) => g.gameType !== NHL_PRESEASON_GAME_TYPE && matchDayKey(g.startTimeUTC) === dayKey)
+    .map(toGame)
+    .sort((a, b) => new Date(a.startTimeUTC).getTime() - new Date(b.startTimeUTC).getTime());
 }

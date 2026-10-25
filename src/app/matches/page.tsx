@@ -1,141 +1,80 @@
 import Link from "next/link";
 import { headers } from "next/headers";
-import { getUpcomingGames, getRegularSeasonStartDate } from "@/lib/nhl";
-import { getUpcomingGames as getMagnusUpcomingGames } from "@/lib/magnus";
 import {
-  getTeamStats,
-  getLeagueAverageGoals,
-  type TeamStats,
-} from "@/lib/nhlStats";
+  getGamesForDay as getNhlGamesForDay,
+  getRegularSeasonStartDate,
+  getUpcomingGames,
+} from "@/lib/nhl";
+import {
+  getGamesForDay as getMagnusGamesForDay,
+  getUpcomingGames as getMagnusUpcomingGames,
+} from "@/lib/magnus";
+import { getTeamStats, getLeagueAverageGoals, type TeamStats } from "@/lib/nhlStats";
 import {
   getTeamStats as getMagnusTeamStats,
   getLeagueAverageGoals as getMagnusLeagueAverageGoals,
 } from "@/lib/magnusStats";
-import { estimateWinPoints } from "@/lib/scoring";
-import { TEAM_TIMEZONES, getTeamColors } from "@/lib/nhlTeams";
-import { getMagnusTeamColors } from "@/lib/magnusTeams";
+import { calculatePointsBreakdown, estimateWinPoints, expectedGoals, scoreProbabilityGrid } from "@/lib/scoring";
 import { createClient } from "@/utils/supabase/server";
 import { getCurrentUser } from "@/utils/supabase/user";
-import { toggleBoost } from "./actions";
 import TopBar from "@/components/TopBar";
-import { CalendarDays } from "lucide-react";
 import { getUnreadCount } from "@/lib/unreadCount";
-import TeamBadge from "@/components/TeamBadge";
-import SubmitButton from "@/components/SubmitButton";
 import SlidingTabs from "@/components/SlidingTabs";
 import LeagueSwitch from "@/components/LeagueSwitch";
-import CalendarMonths from "@/components/CalendarMonths";
-import PredictionForm from "./PredictionForm";
-import LiveScore from "@/components/LiveScore";
-import TeamForm from "@/components/TeamForm";
+import DayStrip from "@/components/DayStrip";
+import ShareDayButton from "@/components/ShareDayButton";
 import StandingsPanel, { type LiveGame } from "@/components/StandingsTable";
-import {
-  getMagnusStandings,
-  getNhlStandings,
-  type NhlStandings,
-  type StandingsBlock,
-} from "@/lib/standings";
-import {
-  getMagnusTeamForm,
-  getNhlTeamForm,
-  type TeamFormMap,
-} from "@/lib/teamForm";
-import {
-  formatDayLabel,
-  formatTime,
-  isLive,
-  parisDateKey,
-  type Game,
-} from "@/lib/gameDates";
+import MatchCard, { type CardPrediction, type League, type WinPoints } from "./MatchCard";
+import { getMagnusStandings, getNhlStandings, type NhlStandings, type StandingsBlock } from "@/lib/standings";
+import { getMagnusTeamForm, getNhlTeamForm, type TeamFormMap } from "@/lib/teamForm";
+import { isDayKey, isFinished, isLive, matchDayKey, type Game } from "@/lib/gameDates";
 
-const localTimeFormats = new Map<string, Intl.DateTimeFormat>();
+// Page Matchs : bandeau des jours en haut (façon Flashscore, toute la
+// saison), puis pour le jour choisi les matchs NHL ou Ligue Magnus — à
+// venir, en direct (avec les points en jeu) ou terminés (avec les points
+// gagnés) — et le classement. Le jour est dans l'adresse (?jour=AAAA-MM-JJ,
+// aujourd'hui par défaut). Voir matchDayKey : les matchs NHL de la nuit
+// sont rangés avec la soirée de la veille.
 
-function formatLocalTime(iso: string, homeAbbrev: string): string | null {
-  const timeZone = TEAM_TIMEZONES[homeAbbrev];
-  if (!timeZone) return null;
-  let format = localTimeFormats.get(timeZone);
-  if (!format) {
-    format = new Intl.DateTimeFormat("fr-FR", {
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone,
-    });
-    localTimeFormats.set(timeZone, format);
-  }
-  return format.format(new Date(iso));
+const DAY_TITLE = new Intl.DateTimeFormat("fr-FR", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  timeZone: "UTC",
+});
+
+function dayTitle(dayKey: string): string {
+  return DAY_TITLE.format(new Date(`${dayKey}T12:00:00Z`));
 }
 
-// Un match est considéré "bientôt" dans les 2h qui précèdent son coup
-// d'envoi — sert à afficher un point pulsant façon tableau de bord sportif
-// en direct sur la carte du match dans l'onglet "À venir".
-function isStartingSoon(iso: string): boolean {
-  const diffMs = new Date(iso).getTime() - Date.now();
-  return diffMs > 0 && diffMs < 2 * 60 * 60 * 1000;
+function winPointsFor(game: Game, stats: Map<string, TeamStats>, leagueAvg: number): WinPoints | null {
+  const home = stats.get(game.homeTeam.abbrev);
+  const away = stats.get(game.awayTeam.abbrev);
+  if (!home || !away || !Number.isFinite(leagueAvg)) return null;
+  const preview = estimateWinPoints(home, away, leagueAvg);
+  return Number.isFinite(preview.homePoints) && Number.isFinite(preview.awayPoints) ? preview : null;
 }
 
-// Barre d'accent en dégradé aux couleurs des deux équipes, affichée en haut
-// de chaque carte de match "À venir" — donne un repère visuel immédiat façon
-// scoreboard sportif, sans reproduire de logo (mêmes couleurs que TeamBadge).
-function MatchAccentBar({
-  awayAbbrev,
-  homeAbbrev,
-  league = "nhl",
-}: {
-  awayAbbrev: string;
-  homeAbbrev: string;
-  league?: "nhl" | "magnus";
-}) {
-  const getColors = league === "magnus" ? getMagnusTeamColors : getTeamColors;
-  const away = getColors(awayAbbrev);
-  const home = getColors(homeAbbrev);
-  return (
-    <div
-      className="h-1.5 w-full"
-      style={{
-        background: `linear-gradient(90deg, ${home.primary}, ${away.primary})`,
-      }}
-    />
-  );
-}
-
-// Pastille "VS" façon affichage de match, remplace le simple "@" entre les
-// deux badges d'équipe sur les cartes "À venir".
-function VsBadge() {
-  return (
-    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-neutral-700 bg-neutral-950 font-display text-xs tracking-wider text-neutral-500">
-      VS
-    </span>
-  );
-}
-
-// Point pulsant "bientôt" — même motif que l'indicateur "EN DIRECT" de
-// PlayerStatsSummary, réutilisé ici pour les matchs qui démarrent sous 2h.
-function SoonPulse() {
-  return (
-    <span className="relative flex h-2 w-2" aria-hidden="true">
-      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
-      <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
-    </span>
-  );
-}
-
-function getWinPointsPreview(
+// Points en jeu pour un pronostic : bon vainqueur et bonus du score exact,
+// calculés comme à la notation (scoring.ts), avec les stats du moment.
+function stakesFor(
   game: Game,
-  teamStats: Map<string, TeamStats>,
-  leagueAvgGoals: number,
-) {
-  const home = teamStats.get(game.homeTeam.abbrev);
-  const away = teamStats.get(game.awayTeam.abbrev);
-  if (!home || !away || !Number.isFinite(leagueAvgGoals)) return null;
-
-  const preview = estimateWinPoints(home, away, leagueAvgGoals);
-  if (
-    !Number.isFinite(preview.homePoints) ||
-    !Number.isFinite(preview.awayPoints)
-  ) {
-    return null;
-  }
-  return preview;
+  prediction: CardPrediction | undefined,
+  stats: Map<string, TeamStats>,
+  leagueAvg: number,
+): { basePoints: number; bonus: number } | null {
+  const home = stats.get(game.homeTeam.abbrev);
+  const away = stats.get(game.awayTeam.abbrev);
+  if (!prediction || !home || !away || !Number.isFinite(leagueAvg)) return null;
+  const { lambdaHome, lambdaAway } = expectedGoals(home, away, leagueAvg);
+  if (!Number.isFinite(lambdaHome) || !Number.isFinite(lambdaAway)) return null;
+  return calculatePointsBreakdown({
+    predictedHome: prediction.home_score,
+    predictedAway: prediction.away_score,
+    actualHome: prediction.home_score,
+    actualAway: prediction.away_score,
+    grid: scoreProbabilityGrid(lambdaHome, lambdaAway),
+  });
 }
 
 // Matchs en cours, par équipe, pour signaler dans le classement les équipes
@@ -147,361 +86,151 @@ function liveByTeam(games: Game[]): Map<string, LiveGame> {
     const known = !game.scoreUnavailable;
     const home = known ? (game.homeTeam.score ?? null) : null;
     const away = known ? (game.awayTeam.score ?? null) : null;
-    live.set(game.homeTeam.abbrev, {
-      opponent: game.awayTeam.abbrev,
-      teamScore: home,
-      opponentScore: away,
-    });
-    live.set(game.awayTeam.abbrev, {
-      opponent: game.homeTeam.abbrev,
-      teamScore: away,
-      opponentScore: home,
-    });
+    live.set(game.homeTeam.abbrev, { opponent: game.awayTeam.abbrev, teamScore: home, opponentScore: away });
+    live.set(game.awayTeam.abbrev, { opponent: game.homeTeam.abbrev, teamScore: away, opponentScore: home });
   }
   return live;
 }
 
-function groupByDay(games: Game[]) {
-  const groups = new Map<string, { label: string; games: Game[] }>();
+// Message « Envoyer à mes potes » : les pronos du jour, avec les points
+// des matchs terminés.
+function shareText(
+  league: League,
+  dayKey: string,
+  games: Game[],
+  predictions: Map<number, CardPrediction>,
+): string | null {
+  const lines: string[] = [];
+  let total = 0;
+  let allGraded = true;
   for (const game of games) {
-    const dayKey = parisDateKey(game.startTimeUTC);
-    if (!groups.has(dayKey)) {
-      groups.set(dayKey, {
-        label: formatDayLabel(game.startTimeUTC),
-        games: [],
-      });
+    const p = predictions.get(game.id);
+    if (!p) continue;
+    const line = `${game.homeTeam.abbrev} ${p.home_score}-${p.away_score} ${game.awayTeam.abbrev}`;
+    if (isFinished(game) && p.points !== null) {
+      total += p.points;
+      lines.push(p.is_exact_score ? `${line} 🎯 +${p.points}` : p.points > 0 ? `${line} ✅ +${p.points}` : `${line} ❌`);
+    } else {
+      allGraded = false;
+      lines.push(line);
     }
-    groups.get(dayKey)!.games.push(game);
   }
-  return [...groups.values()];
+  if (lines.length === 0) return null;
+  const competition = league === "nhl" ? "NHL" : "Ligue Magnus";
+  return [
+    `🏒 Mes pronos ${competition} du ${dayTitle(dayKey)} :`,
+    ...lines,
+    ...(allGraded ? [`Total : +${total} pts`] : []),
+    "",
+    "Viens jouer avec moi sur La Nuit Hockey 👇",
+  ].join("\n");
 }
 
-// Vrais matchs Ligue Magnus (calendrier complet + matchs à venir). Le
-// pronostic (PredictionForm + submitPrediction) est branché ici exactement
-// comme côté NHL : submitPrediction est déjà agnostique de la compétition
-// (juste gameId + scores), donc aucun changement n'a été nécessaire côté
-// Server Action. Seuls les matchs confirmés par l'API sont pronostiquables
-// (isProvisional falsy) : un match provisoire a un id synthétique qui ne
-// correspond à aucune vraie rencontre, voir le commentaire sur
-// MagnusGame.isProvisional dans magnus.ts.
-function MagnusSchedule({
-  upcomingGames,
-  predictionByGameId,
+function DayGames({
+  league,
+  dayKey,
+  games,
+  predictions,
+  stats,
+  leagueAvg,
+  form,
   isPremium,
   hidePremiumUpsell,
-  teamStats,
-  leagueAvgGoals,
-  teamForm,
-  standings,
+  nextDay,
+  emptyMessage,
 }: {
-  upcomingGames: Game[];
-  predictionByGameId: Map<
-    number,
-    { away_score: number; home_score: number; boosted: boolean }
-  >;
+  league: League;
+  dayKey: string;
+  games: Game[];
+  predictions: Map<number, CardPrediction>;
+  stats: Map<string, TeamStats>;
+  leagueAvg: number;
+  form: TeamFormMap;
   isPremium: boolean;
   hidePremiumUpsell: boolean;
-  teamStats: Map<string, TeamStats>;
-  leagueAvgGoals: number;
-  teamForm: TeamFormMap;
-  standings: StandingsBlock[];
+  nextDay: string | null;
+  emptyMessage: string;
 }) {
-  const dayGroups = groupByDay(upcomingGames);
+  if (games.length === 0) {
+    return (
+      <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900 p-4 text-center">
+        <p className="text-sm text-neutral-400">{emptyMessage}</p>
+        {nextDay && (
+          <Link
+            href={`/matches?jour=${nextDay}`}
+            replace
+            scroll={false}
+            className="inline-block rounded-full bg-sky-500 px-4 py-2 text-sm font-semibold text-neutral-950 transition-transform active:scale-[0.97]"
+          >
+            Prochains matchs : {dayTitle(nextDay)}
+          </Link>
+        )}
+      </div>
+    );
+  }
 
+  const text = shareText(league, dayKey, games, predictions);
   return (
-    <SlidingTabs
-      tabs={[
-        {
-          key: "avenir",
-          label: "À venir",
-          content: (
-            <div className="space-y-4">
-              {upcomingGames.length === 0 && (
-                <p className="rounded-md border border-neutral-800 bg-neutral-900 p-4 text-center text-sm text-neutral-400">
-                  Pas de matchs à venir pour le moment. La saison Ligue Magnus
-                  reprend en septembre.
-                </p>
-              )}
-
-              {dayGroups.map((group) => (
-                <div key={group.label} className="space-y-3">
-                  <h2 className="text-sm font-medium text-neutral-400">
-                    {group.label}
-                  </h2>
-                  <ul className="space-y-3">
-                    {group.games.map((game) => {
-                      const winPoints = getWinPointsPreview(
-                        game,
-                        teamStats,
-                        leagueAvgGoals,
-                      );
-
-                      return (
-                        <li
-                          key={game.id}
-                          className="overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 shadow-md shadow-black/20"
-                        >
-                          <MatchAccentBar
-                            awayAbbrev={game.awayTeam.abbrev}
-                            homeAbbrev={game.homeTeam.abbrev}
-                            league="magnus"
-                          />
-                          <div className="p-4">
-                            <div className="mb-3 flex items-center justify-center gap-1.5">
-                              {isLive(game) ? (
-                                <>
-                                  <SoonPulse />
-                                  <span className="rounded-full bg-red-950/40 px-2.5 py-1 text-xs font-medium text-red-400">
-                                    EN DIRECT
-                                  </span>
-                                </>
-                              ) : (
-                                <>
-                                  {isStartingSoon(game.startTimeUTC) && (
-                                    <SoonPulse />
-                                  )}
-                                  <span
-                                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                                      game.isProvisional
-                                        ? "bg-amber-950/40 text-amber-500/80"
-                                        : "bg-neutral-800 text-neutral-400"
-                                    }`}
-                                  >
-                                    {formatTime(game.startTimeUTC)}
-                                    {game.isProvisional ? " ?" : ""}
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                            <div className="flex items-center justify-between gap-1">
-                              <Link
-                                href={`/matches/equipe/magnus/${game.homeTeam.abbrev}`}
-                                prefetch={false}
-                                aria-label={`Voir les derniers matchs de ${game.homeTeam.name}`}
-                                className="flex flex-1 flex-col items-center gap-1.5 rounded-lg transition-opacity active:opacity-70"
-                              >
-                                <TeamBadge
-                                  abbrev={game.homeTeam.abbrev}
-                                  name={game.homeTeam.name}
-                                  size={40}
-                                  league="magnus"
-                                />
-                                <TeamForm
-                                  games={teamForm.get(game.homeTeam.abbrev)}
-                                />
-                                <span className="text-sm font-medium text-neutral-200">
-                                  {game.homeTeam.name}
-                                </span>
-                              </Link>
-                              <VsBadge />
-                              <Link
-                                href={`/matches/equipe/magnus/${game.awayTeam.abbrev}`}
-                                prefetch={false}
-                                aria-label={`Voir les derniers matchs de ${game.awayTeam.name}`}
-                                className="flex flex-1 flex-col items-center gap-1.5 rounded-lg transition-opacity active:opacity-70"
-                              >
-                                <TeamBadge
-                                  abbrev={game.awayTeam.abbrev}
-                                  name={game.awayTeam.name}
-                                  size={40}
-                                  league="magnus"
-                                />
-                                <TeamForm
-                                  games={teamForm.get(game.awayTeam.abbrev)}
-                                />
-                                <span className="text-sm font-medium text-neutral-200">
-                                  {game.awayTeam.name}
-                                </span>
-                              </Link>
-                            </div>
-
-                            {isLive(game) && (
-                              <LiveScore
-                                gameId={game.id}
-                                initialHome={game.homeTeam.score ?? 0}
-                                initialAway={game.awayTeam.score ?? 0}
-                                scoreUnavailable={game.scoreUnavailable}
-                              />
-                            )}
-
-                            {game.isProvisional ? (
-                              <p className="mt-3 text-center text-[11px] text-neutral-600">
-                                Heure estimée, en attente de confirmation par
-                                la ligue
-                              </p>
-                            ) : (
-                              <>
-                                {winPoints && !isLive(game) && (
-                                  <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px]">
-                                    <span
-                                      className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-400"
-                                      title={`Probabilité de victoire ${game.homeTeam.abbrev} : ${Math.round(winPoints.homeWinProbability * 100)}%`}
-                                    >
-                                      {game.homeTeam.abbrev}{" "}
-                                      <span className="font-medium text-emerald-400">
-                                        {winPoints.homePoints} pts
-                                      </span>
-                                    </span>
-                                    <span
-                                      className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-500"
-                                      title={`Probabilité de match nul à la fin du temps réglementaire : ${Math.round(winPoints.drawProbability * 100)}%`}
-                                    >
-                                      Nul{" "}
-                                      <span className="font-medium text-emerald-400">
-                                        {winPoints.drawPoints} pts
-                                      </span>
-                                    </span>
-                                    <span
-                                      className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-400"
-                                      title={`Probabilité de victoire ${game.awayTeam.abbrev} : ${Math.round(winPoints.awayWinProbability * 100)}%`}
-                                    >
-                                      {game.awayTeam.abbrev}{" "}
-                                      <span className="font-medium text-emerald-400">
-                                        {winPoints.awayPoints} pts
-                                      </span>
-                                    </span>
-                                  </div>
-                                )}
-
-                                <PredictionForm
-                                  gameId={game.id}
-                                  startTimeUTC={game.startTimeUTC}
-                                  awayAbbrev={game.awayTeam.abbrev}
-                                  homeAbbrev={game.homeTeam.abbrev}
-                                  initialAwayScore={
-                                    predictionByGameId.get(game.id)
-                                      ?.away_score
-                                  }
-                                  initialHomeScore={
-                                    predictionByGameId.get(game.id)
-                                      ?.home_score
-                                  }
-                                />
-
-                                {predictionByGameId.has(game.id) &&
-                                  (isPremium ? (
-                                    <form
-                                      action={toggleBoost}
-                                      className="mt-2 flex justify-center"
-                                    >
-                                      <input
-                                        type="hidden"
-                                        name="gameId"
-                                        value={game.id}
-                                      />
-                                      <input
-                                        type="hidden"
-                                        name="startTimeUTC"
-                                        value={game.startTimeUTC}
-                                      />
-                                      <SubmitButton
-                                        className={
-                                          predictionByGameId.get(game.id)
-                                            ?.boosted
-                                            ? "rounded-md bg-amber-500 px-3 py-1 text-xs font-medium text-neutral-950 transition-all duration-150 active:scale-[0.97]"
-                                            : "rounded-md border border-amber-500/40 px-3 py-1 text-xs font-medium text-amber-400 transition-all duration-150 hover:bg-amber-500/10 active:scale-[0.97]"
-                                        }
-                                      >
-                                        {predictionByGameId.get(game.id)
-                                          ?.boosted
-                                          ? "🔥 Boosté x2 — retirer"
-                                          : "Booster x2"}
-                                      </SubmitButton>
-                                    </form>
-                                  ) : hidePremiumUpsell ? null : (
-                                    <p className="mt-2 text-center text-[11px] text-neutral-600">
-                                      🔒 Boost x2 réservé aux membres Premium
-                                    </p>
-                                  ))}
-                              </>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          ),
-        },
-        {
-          key: "calendrier",
-          label: (
-            <span className="inline-flex items-center gap-1.5">
-              <CalendarDays size={16} aria-hidden="true" />
-              Calendrier
-            </span>
-          ),
-          content: (
-            <div className="space-y-4">
-              <CalendarMonths league="magnus" />
-            </div>
-          ),
-        },
-        {
-          key: "classement",
-          label: "Classement",
-          content: (
-            <StandingsPanel
-              league="magnus"
-              views={[{ key: "global", label: "Global", blocks: standings }]}
-              live={liveByTeam(upcomingGames)}
-              form={teamForm}
+    <div className="space-y-3">
+      <ul className="space-y-3">
+        {games.map((game) => {
+          const prediction = predictions.get(game.id);
+          const upcoming = !isLive(game) && !isFinished(game);
+          return (
+            <MatchCard
+              key={game.id}
+              game={game}
+              league={league}
+              dayKey={dayKey}
+              prediction={prediction}
+              winPoints={upcoming ? winPointsFor(game, stats, leagueAvg) : null}
+              stakes={isLive(game) ? stakesFor(game, prediction, stats, leagueAvg) : null}
+              form={form}
+              isPremium={isPremium}
+              hidePremiumUpsell={hidePremiumUpsell}
             />
-          ),
-        },
-      ]}
-    />
+          );
+        })}
+      </ul>
+      {text && <ShareDayButton text={text} />}
+    </div>
   );
 }
 
-export default async function MatchesPage() {
+// Premier jour de match après `dayKey` parmi les matchs à venir.
+function nextGameDay(upcoming: Game[], dayKey: string): string | null {
+  const days = upcoming.map((g) => matchDayKey(g.startTimeUTC)).filter((d) => d > dayKey);
+  return days.length > 0 ? days.sort()[0] : null;
+}
+
+export default async function MatchesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   void getUnreadCount();
-  // Les deux onglets ("À venir" et "Calendrier") sont désormais rendus tous
-  // les deux côté serveur pour permettre un changement d'onglet coulissant
-  // (via SlidingTabs) sans rechargement ni état de chargement intermédiaire
-  // — même approche que ProfileTabs sur la page profil. Aucune de ces
-  // sources de données (NHL + Ligue Magnus) ne dépend d'une autre : on les
-  // lance toutes en parallèle.
-  //
-  // .catch() sur chaque source plutôt qu'un seul try/catch autour du
-  // Promise.all : le 22/09/2026, pendant les 6 matchs Ligue Magnus en
-  // direct, liguemagnus.com (leur propre site, pas le nôtre) a eu des
-  // erreurs de connexion sous la charge de tout le monde qui suivait les
-  // scores en même temps — voir le commentaire sur getGameResult dans
-  // magnusResults.ts pour un autre exemple. Sans ce filet, une simple panne
-  // passagère d'une des deux compétitions faisait planter le rendu et
-  // rendait tout l'onglet Matchs inaccessible (aucun error.tsx n'existait
-  // pour rattraper le Promise.all qui rejetait). Une source en panne
-  // retombe maintenant sur une valeur vide : l'autre compétition reste
-  // utilisable, et les aperçus de points (getWinPointsPreview) s'effacent
-  // proprement plutôt que de planter (Number.isFinite garde déjà contre un
-  // Map vide, voir plus haut).
-  //
-  // Les calendriers complets de la saison (onglet "Calendrier") ne sont plus
-  // chargés ici : CalendarMonths les demande à /api/calendar/[league] quand
-  // on ouvre l'onglet (plus de 1 900 matchs, la moitié du poids de la page).
-  //
-  // La session et le statut premium ne dépendent pas des matchs : on les
-  // lance en même temps que les sources NHL / Ligue Magnus plutôt qu'après.
+  const today = matchDayKey(new Date().toISOString());
+  const { jour } = await searchParams;
+  const day = isDayKey(jour) ? jour : today;
+
+  // Toutes les sources en parallèle. .catch() sur chacune : une compétition
+  // en panne (ex. liguemagnus.com saturé un soir de matchs) ne doit pas
+  // rendre la page entière inaccessible ; elle retombe sur une valeur vide.
   const supabasePromise = createClient();
   const userPromise = getCurrentUser();
   const profilePromise = (async () => {
     const [supabase, user] = await Promise.all([supabasePromise, userPromise]);
     if (!user) return null;
-    const { data } = await supabase
-      .from("profiles")
-      .select("is_premium")
-      .eq("id", user.id)
-      .single();
+    const { data } = await supabase.from("profiles").select("is_premium").eq("id", user.id).single();
     return data;
   })();
   const [
-    games,
-    teamStats,
+    nhlGames,
     magnusGames,
+    teamStats,
     magnusStats,
+    nhlUpcoming,
+    magnusUpcoming,
     nhlSeasonStartDate,
     nhlForm,
     magnusForm,
@@ -510,10 +239,12 @@ export default async function MatchesPage() {
     supabase,
     user,
   ] = await Promise.all([
-    getUpcomingGames().catch(() => []),
+    getNhlGamesForDay(day, today).catch(() => []),
+    getMagnusGamesForDay(day).catch(() => []),
     getTeamStats().catch(() => new Map<string, TeamStats>()),
-    getMagnusUpcomingGames().catch(() => []),
     getMagnusTeamStats().catch(() => new Map<string, TeamStats>()),
+    getUpcomingGames().catch(() => []),
+    getMagnusUpcomingGames().catch(() => []),
     getRegularSeasonStartDate().catch(() => null),
     getNhlTeamForm().catch((): TeamFormMap => new Map()),
     getMagnusTeamForm().catch((): TeamFormMap => new Map()),
@@ -525,337 +256,140 @@ export default async function MatchesPage() {
   const leagueAvgGoals = getLeagueAverageGoals(teamStats);
   const magnusLeagueAvgGoals = getMagnusLeagueAverageGoals(magnusStats);
 
-  // Les deux compétitions partagent la même table `predictions` (les plages
-  // d'id NHL et Ligue Magnus ne se recoupent jamais, voir
-  // src/lib/competition.ts) : une seule requête couvre donc les pronostics
-  // des deux ligues.
-  const gameIds = [
-    ...games.map((g) => g.id),
-    ...magnusGames.map((g) => g.id),
-  ];
-  const [{ data: predictions }, profile] = await Promise.all([
-    gameIds.length > 0 && user
+  // Les deux compétitions partagent la table `predictions` (plages d'id
+  // distinctes, voir src/lib/competition.ts). Les jours pronostiqués
+  // marquent le bandeau d'un point.
+  const dayGameIds = [...nhlGames, ...magnusGames].map((g) => g.id);
+  const [{ data: predictionRows }, { data: predictedRows }, profile] = await Promise.all([
+    dayGameIds.length > 0 && user
       ? supabase
           .from("predictions")
-          .select("game_id, away_score, home_score, boosted")
+          .select("game_id, away_score, home_score, boosted, points, is_exact_score")
           .eq("user_id", user.id)
-          .in("game_id", gameIds)
+          .in("game_id", dayGameIds)
+      : Promise.resolve({ data: [] }),
+    user
+      ? supabase
+          .from("predictions")
+          .select("game_start_time")
+          .eq("user_id", user.id)
+          .not("game_start_time", "is", null)
+          .order("game_start_time", { ascending: false })
+          .limit(1000)
       : Promise.resolve({ data: [] }),
     profilePromise,
   ]);
 
-  const predictionByGameId = new Map(
-    (predictions ?? []).map((p) => [p.game_id, p]),
+  const predictions = new Map<number, CardPrediction>(
+    (predictionRows ?? []).map((p) => [p.game_id as number, p as CardPrediction]),
   );
-
+  const predictedDays = [
+    ...new Set((predictedRows ?? []).map((r) => matchDayKey(r.game_start_time as string))),
+  ];
   const isPremium = profile?.is_premium ?? false;
 
-  // App Android (Play Store) : pas d'achat intégré sur cette plateforme, donc
-  // on n'affiche pas l'upsell "réservé aux membres Premium". L'appli Capacitor
-  // charge ce site dans la WebView système, dont le user-agent contient "; wv)".
+  // App Android (Play Store) : pas d'achat intégré, donc pas d'upsell
+  // Premium. L'appli charge ce site dans la WebView système ("; wv)").
   const userAgent = (await headers()).get("user-agent") ?? "";
-  const hidePremiumUpsell =
-    /Android/.test(userAgent) && /; wv\)/.test(userAgent);
-
-  const dayGroups = groupByDay(games);
+  const hidePremiumUpsell = /Android/.test(userAgent) && /; wv\)/.test(userAgent);
 
   // getRegularSeasonStartDate() ne renvoie une date que tant que la saison
-  // régulière n'a pas commencé (voir son commentaire dans nhl.ts) — utile
-  // ici pour donner la vraie date plutôt qu'un mois générique (ex. la
-  // pré-saison se termine fin septembre, pas "en octobre"). Une fois la
-  // saison lancée, elle renvoie null et on retombe sur un message neutre.
-  const nhlNoGamesMessage = nhlSeasonStartDate
-    ? `Pas de matchs à venir pour le moment. La saison NHL reprend le ${new Date(
-        nhlSeasonStartDate,
-      ).toLocaleDateString("fr-FR", {
-        day: "numeric",
-        month: "long",
-        timeZone: "Europe/Paris",
-      })}.`
-    : "Pas de matchs à venir pour le moment.";
+  // n'a pas commencé : on donne alors la vraie date de reprise.
+  const nhlEmpty =
+    nhlSeasonStartDate && day < nhlSeasonStartDate
+      ? `Pas de match NHL ce jour-là. La saison reprend le ${new Date(nhlSeasonStartDate).toLocaleDateString("fr-FR", {
+          day: "numeric",
+          month: "long",
+          timeZone: "Europe/Paris",
+        })}.`
+      : "Pas de match NHL ce jour-là.";
+
+  const tabsFor = (league: League) => [
+    {
+      key: "matchs",
+      label: "Matchs",
+      content:
+        league === "nhl" ? (
+          <DayGames
+            league="nhl"
+            dayKey={day}
+            games={nhlGames}
+            predictions={predictions}
+            stats={teamStats}
+            leagueAvg={leagueAvgGoals}
+            form={nhlForm}
+            isPremium={isPremium}
+            hidePremiumUpsell={hidePremiumUpsell}
+            nextDay={nextGameDay(nhlUpcoming, day)}
+            emptyMessage={nhlEmpty}
+          />
+        ) : (
+          <DayGames
+            league="magnus"
+            dayKey={day}
+            games={magnusGames}
+            predictions={predictions}
+            stats={magnusStats}
+            leagueAvg={magnusLeagueAvgGoals}
+            form={magnusForm}
+            isPremium={isPremium}
+            hidePremiumUpsell={hidePremiumUpsell}
+            nextDay={nextGameDay(magnusUpcoming, day)}
+            emptyMessage="Pas de match de Ligue Magnus ce jour-là."
+          />
+        ),
+    },
+    {
+      key: "classement",
+      label: "Classement",
+      content:
+        league === "nhl" ? (
+          <StandingsPanel
+            league="nhl"
+            views={
+              nhlStandings
+                ? [
+                    { key: "global", label: "Global", blocks: nhlStandings.global },
+                    { key: "home", label: "Domicile", blocks: nhlStandings.home, formFilter: "home" },
+                    { key: "road", label: "Extérieur", blocks: nhlStandings.road, formFilter: "road" },
+                  ]
+                : []
+            }
+            live={liveByTeam(nhlUpcoming)}
+            form={nhlForm}
+          />
+        ) : (
+          <StandingsPanel
+            league="magnus"
+            views={[{ key: "global", label: "Global", blocks: magnusStandings }]}
+            live={liveByTeam(magnusUpcoming)}
+            form={magnusForm}
+          />
+        ),
+    },
+  ];
 
   return (
     <div className="min-h-screen p-6 pt-28 pb-24">
       <TopBar />
       <div className="mx-auto w-full max-w-md space-y-4">
+        <DayStrip selected={day} today={today} predictedDays={predictedDays} />
+
         <div className="relative overflow-hidden rounded-2xl border border-sky-900/40 bg-gradient-to-br from-sky-600/20 via-neutral-900 to-neutral-950 p-5 text-center shadow-xl shadow-black/30">
-          <div className="pointer-events-none absolute -right-6 -top-6 text-8xl opacity-10">
-            🏒
-          </div>
+          <div className="pointer-events-none absolute -right-6 -top-6 text-8xl opacity-10">🏒</div>
           <h1 className="text-3xl font-black italic tracking-tight text-neutral-50">
             Les <span className="text-sky-400">matchs</span>
           </h1>
-          <p className="mt-1 text-sm text-neutral-400">
-            Pronostique et grimpe au classement 🥅
-          </p>
+          <p className="mt-1 text-sm text-neutral-400">Pronostique et grimpe au classement 🥅</p>
+          {day !== today && <p className="mt-2 text-xs font-medium text-sky-300 first-letter:uppercase">{dayTitle(day)}</p>}
         </div>
 
         <LeagueSwitch
-          magnusContent={
-            <MagnusSchedule
-              upcomingGames={magnusGames}
-              predictionByGameId={predictionByGameId}
-              isPremium={isPremium}
-              hidePremiumUpsell={hidePremiumUpsell}
-              teamStats={magnusStats}
-              leagueAvgGoals={magnusLeagueAvgGoals}
-              teamForm={magnusForm}
-              standings={magnusStandings}
-            />
-          }
-          nhlContent={
-            <SlidingTabs
-              tabs={[
-                {
-                  key: "avenir",
-                  label: "À venir",
-                  content: (
-                    <div className="space-y-4">
-                      {games.length === 0 && (
-                        <p className="rounded-md border border-neutral-800 bg-neutral-900 p-4 text-center text-sm text-neutral-400">
-                          {nhlNoGamesMessage}
-                        </p>
-                      )}
-
-                      {dayGroups.map((group) => (
-                        <div key={group.label} className="space-y-3">
-                          <h2 className="text-sm font-medium text-neutral-400">
-                            {group.label}
-                          </h2>
-                          <ul className="space-y-3">
-                            {group.games.map((game) => {
-                              const localTime = formatLocalTime(
-                                game.startTimeUTC,
-                                game.homeTeam.abbrev,
-                              );
-                              const frenchTime = formatTime(game.startTimeUTC);
-                              const winPoints = getWinPointsPreview(
-                                game,
-                                teamStats,
-                                leagueAvgGoals,
-                              );
-
-                              return (
-                                <li
-                                  key={game.id}
-                                  className="overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 shadow-md shadow-black/20"
-                                >
-                                  <MatchAccentBar
-                                    awayAbbrev={game.awayTeam.abbrev}
-                                    homeAbbrev={game.homeTeam.abbrev}
-                                  />
-                                  <div className="p-4">
-                                    <div className="mb-3 flex items-center justify-center gap-1.5">
-                                      {isLive(game) ? (
-                                        <>
-                                          <SoonPulse />
-                                          <span className="rounded-full bg-red-950/40 px-2.5 py-1 text-xs font-medium text-red-400">
-                                            EN DIRECT
-                                          </span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          {isStartingSoon(
-                                            game.startTimeUTC,
-                                          ) && <SoonPulse />}
-                                          <span className="rounded-full bg-neutral-800 px-2.5 py-1 text-xs font-medium text-neutral-400">
-                                            {frenchTime}
-                                            {localTime &&
-                                              localTime !== frenchTime && (
-                                                <span className="text-neutral-500">
-                                                  {" "}
-                                                  · {localTime} heure locale
-                                                </span>
-                                              )}
-                                          </span>
-                                        </>
-                                      )}
-                                    </div>
-                                    <div className="flex items-center justify-between gap-1">
-                                      <Link
-                                        href={`/matches/equipe/nhl/${game.homeTeam.abbrev}`}
-                                        prefetch={false}
-                                        aria-label={`Voir les derniers matchs de ${game.homeTeam.name}`}
-                                        className="flex flex-1 flex-col items-center gap-1.5 rounded-lg transition-opacity active:opacity-70"
-                                      >
-                                        <TeamBadge
-                                          abbrev={game.homeTeam.abbrev}
-                                          name={game.homeTeam.name}
-                                          size={40}
-                                        />
-                                        <TeamForm
-                                          games={nhlForm.get(
-                                            game.homeTeam.abbrev,
-                                          )}
-                                        />
-                                        <span className="text-sm font-medium text-neutral-200">
-                                          {game.homeTeam.name}
-                                        </span>
-                                      </Link>
-                                      <VsBadge />
-                                      <Link
-                                        href={`/matches/equipe/nhl/${game.awayTeam.abbrev}`}
-                                        prefetch={false}
-                                        aria-label={`Voir les derniers matchs de ${game.awayTeam.name}`}
-                                        className="flex flex-1 flex-col items-center gap-1.5 rounded-lg transition-opacity active:opacity-70"
-                                      >
-                                        <TeamBadge
-                                          abbrev={game.awayTeam.abbrev}
-                                          name={game.awayTeam.name}
-                                          size={40}
-                                        />
-                                        <TeamForm
-                                          games={nhlForm.get(
-                                            game.awayTeam.abbrev,
-                                          )}
-                                        />
-                                        <span className="text-sm font-medium text-neutral-200">
-                                          {game.awayTeam.name}
-                                        </span>
-                                      </Link>
-                                    </div>
-
-                                    {isLive(game) && (
-                                      <LiveScore
-                                        gameId={game.id}
-                                        initialHome={game.homeTeam.score ?? 0}
-                                        initialAway={game.awayTeam.score ?? 0}
-                                      />
-                                    )}
-
-                                    {winPoints && !isLive(game) && (
-                                      <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px]">
-                                        <span
-                                          className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-400"
-                                          title={`Probabilité de victoire ${game.homeTeam.abbrev} : ${Math.round(winPoints.homeWinProbability * 100)}%`}
-                                        >
-                                          {game.homeTeam.abbrev}{" "}
-                                          <span className="font-medium text-emerald-400">
-                                            {winPoints.homePoints} pts
-                                          </span>
-                                        </span>
-                                        <span
-                                          className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-500"
-                                          title={`Probabilité de match nul à la fin du temps réglementaire : ${Math.round(winPoints.drawProbability * 100)}%`}
-                                        >
-                                          Nul{" "}
-                                          <span className="font-medium text-emerald-400">
-                                            {winPoints.drawPoints} pts
-                                          </span>
-                                        </span>
-                                        <span
-                                          className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-400"
-                                          title={`Probabilité de victoire ${game.awayTeam.abbrev} : ${Math.round(winPoints.awayWinProbability * 100)}%`}
-                                        >
-                                          {game.awayTeam.abbrev}{" "}
-                                          <span className="font-medium text-emerald-400">
-                                            {winPoints.awayPoints} pts
-                                          </span>
-                                        </span>
-                                      </div>
-                                    )}
-
-                                    <PredictionForm
-                                      gameId={game.id}
-                                      startTimeUTC={game.startTimeUTC}
-                                      awayAbbrev={game.awayTeam.abbrev}
-                                      homeAbbrev={game.homeTeam.abbrev}
-                                      initialAwayScore={
-                                        predictionByGameId.get(game.id)
-                                          ?.away_score
-                                      }
-                                      initialHomeScore={
-                                        predictionByGameId.get(game.id)
-                                          ?.home_score
-                                      }
-                                    />
-
-                                    {predictionByGameId.has(game.id) &&
-                                      (isPremium ? (
-                                        <form
-                                          action={toggleBoost}
-                                          className="mt-2 flex justify-center"
-                                        >
-                                          <input
-                                            type="hidden"
-                                            name="gameId"
-                                            value={game.id}
-                                          />
-                                          <input
-                                            type="hidden"
-                                            name="startTimeUTC"
-                                            value={game.startTimeUTC}
-                                          />
-                                          <SubmitButton
-                                            className={
-                                              predictionByGameId.get(game.id)
-                                                ?.boosted
-                                                ? "rounded-md bg-amber-500 px-3 py-1 text-xs font-medium text-neutral-950 transition-all duration-150 active:scale-[0.97]"
-                                                : "rounded-md border border-amber-500/40 px-3 py-1 text-xs font-medium text-amber-400 transition-all duration-150 hover:bg-amber-500/10 active:scale-[0.97]"
-                                            }
-                                          >
-                                            {predictionByGameId.get(game.id)
-                                              ?.boosted
-                                              ? "🔥 Boosté x2 — retirer"
-                                              : "Booster x2"}
-                                          </SubmitButton>
-                                        </form>
-                                      ) : hidePremiumUpsell ? null : (
-                                        <p className="mt-2 text-center text-[11px] text-neutral-600">
-                                          🔒 Boost x2 réservé aux membres
-                                          Premium
-                                        </p>
-                                      ))}
-                                  </div>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
-                  ),
-                },
-                {
-                  key: "calendrier",
-                  label: (
-            <span className="inline-flex items-center gap-1.5">
-              <CalendarDays size={16} aria-hidden="true" />
-              Calendrier
-            </span>
-          ),
-                  content: (
-                    <div className="space-y-4">
-                      <CalendarMonths league="nhl" />
-                    </div>
-                  ),
-                },
-                {
-                  key: "classement",
-                  label: "Classement",
-                  content: (
-                    <StandingsPanel
-                      league="nhl"
-                      views={
-                        nhlStandings
-                          ? [
-                              { key: "global", label: "Global", blocks: nhlStandings.global },
-                              { key: "home", label: "Domicile", blocks: nhlStandings.home, formFilter: "home" },
-                              { key: "road", label: "Extérieur", blocks: nhlStandings.road, formFilter: "road" },
-                            ]
-                          : []
-                      }
-                      live={liveByTeam(games)}
-                      form={nhlForm}
-                    />
-                  ),
-                },
-              ]}
-            />
-          }
+          defaultLeague={nhlGames.length === 0 && magnusGames.length > 0 ? "magnus" : "nhl"}
+          nhlContent={<SlidingTabs key={`nhl-${day}`} tabs={tabsFor("nhl")} />}
+          magnusContent={<SlidingTabs key={`magnus-${day}`} tabs={tabsFor("magnus")} />}
         />
       </div>
-
     </div>
   );
 }
