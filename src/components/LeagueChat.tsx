@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArrowUp, Target } from "lucide-react";
+import Link from "next/link";
+import { ArrowUp, ChevronRight, Target } from "lucide-react";
 import RankAvatar from "@/components/RankAvatar";
 import { sendMessage } from "@/app/leagues/[id]/chat/actions";
 import { markSeen } from "@/lib/chatSeen";
 import { hapticTap } from "@/lib/native";
 import { getTextEntryFocus, subscribeTextEntryFocus } from "@/lib/textEntryFocus";
-import { MESSAGE_MAX_LENGTH, type ChatMessage } from "@/lib/leagueChat";
+import { MESSAGE_MAX_LENGTH, type ChatMessage, type PronoShare } from "@/lib/leagueChat";
+import { matchDayKey } from "@/lib/gameDates";
 
 // Chat d'une ligue façon messagerie : bulles groupées par auteur, séparateurs
 // de jour, nouveaux messages récupérés toutes les quelques secondes tant que
@@ -71,6 +73,45 @@ function ExactEvent({ message }: { message: ChatMessage }) {
         </span>
       </p>
     </div>
+  );
+}
+
+const KICKOFF = new Intl.DateTimeFormat("fr-FR", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Paris",
+});
+
+// Prono partagé depuis la page Matchs : petite carte de match dans la bulle,
+// qui mène au match.
+function PronoCard({ prono, mine }: { prono: PronoShare; mine: boolean }) {
+  return (
+    <Link
+      href={`/matches?jour=${matchDayKey(prono.startTime)}`}
+      className={`block min-w-[14rem] rounded-2xl px-3 py-2.5 transition-transform active:scale-[0.98] ${
+        mine ? "bg-sky-600 text-white" : "bg-neutral-800 text-neutral-100"
+      }`}
+    >
+      <span className={`block text-[11px] font-semibold ${mine ? "text-sky-100" : "text-neutral-400"}`}>
+        🏒 {mine ? "Mon prono" : "Son prono"} · {prono.league === "nhl" ? "NHL" : "Magnus"}
+      </span>
+      <span className="mt-1 flex items-center justify-center gap-2 font-display text-xl tracking-wide">
+        <span>{prono.homeAbbrev}</span>
+        <span className="text-2xl">
+          {prono.homeScore} - {prono.awayScore}
+        </span>
+        <span>{prono.awayAbbrev}</span>
+      </span>
+      <span className={`mt-1 flex items-center justify-between gap-3 text-[11px] ${mine ? "text-sky-100" : "text-neutral-400"}`}>
+        {KICKOFF.format(new Date(prono.startTime))}
+        <span className="inline-flex items-center font-semibold">
+          Voir le match <ChevronRight size={13} aria-hidden="true" />
+        </span>
+      </span>
+    </Link>
   );
 }
 
@@ -149,6 +190,7 @@ export default function LeagueChat({
       createdAt: new Date().toISOString(),
       body,
       exact: null,
+      prono: null,
     };
     setText("");
     setError(null);
@@ -198,13 +240,17 @@ export default function LeagueChat({
                   <ExactEvent message={m} />
                 ) : mine ? (
                   <div className="flex flex-col items-end">
-                    <p
-                      className={`max-w-[78%] whitespace-pre-wrap break-words rounded-2xl bg-sky-600 px-3 py-2 text-[15px] leading-snug text-white ${
-                        last ? "rounded-br-md" : ""
-                      } ${pendingMessage ? "opacity-60" : ""}`}
-                    >
-                      {m.body}
-                    </p>
+                    {m.prono ? (
+                      <PronoCard prono={m.prono} mine />
+                    ) : (
+                      <p
+                        className={`max-w-[78%] whitespace-pre-wrap break-words rounded-2xl bg-sky-600 px-3 py-2 text-[15px] leading-snug text-white ${
+                          last ? "rounded-br-md" : ""
+                        } ${pendingMessage ? "opacity-60" : ""}`}
+                      >
+                        {m.body}
+                      </p>
+                    )}
                     {last && (
                       <span className="mt-0.5 pr-1 text-[10px] text-neutral-600">
                         {pendingMessage ? "Envoi…" : TIME.format(new Date(m.createdAt))}
@@ -218,13 +264,17 @@ export default function LeagueChat({
                     </span>
                     <div className="flex min-w-0 max-w-[78%] flex-col items-start">
                       {first && <span className="mb-0.5 ml-1 text-[11px] text-neutral-500">{m.username}</span>}
-                      <p
-                        className={`whitespace-pre-wrap break-words rounded-2xl bg-neutral-800 px-3 py-2 text-[15px] leading-snug text-neutral-100 ${
-                          last ? "rounded-bl-md" : ""
-                        }`}
-                      >
-                        {m.body}
-                      </p>
+                      {m.prono ? (
+                        <PronoCard prono={m.prono} mine={false} />
+                      ) : (
+                        <p
+                          className={`whitespace-pre-wrap break-words rounded-2xl bg-neutral-800 px-3 py-2 text-[15px] leading-snug text-neutral-100 ${
+                            last ? "rounded-bl-md" : ""
+                          }`}
+                        >
+                          {m.body}
+                        </p>
+                      )}
                       {last && (
                         <span className="mt-0.5 pl-1 text-[10px] text-neutral-600">
                           {TIME.format(new Date(m.createdAt))}

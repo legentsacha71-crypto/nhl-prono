@@ -3,7 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // Messages du chat d'une ligue (table league_messages). En plus des
 // messages des joueurs, /api/grade-games y publie un message automatique
 // quand un membre trouve un score exact : son texte est un préfixe réservé
-// suivi du détail en JSON, et l'appli l'affiche comme un bandeau.
+// suivi du détail en JSON, et l'appli l'affiche comme un bandeau. Un joueur
+// peut aussi y partager un de ses pronos depuis la page Matchs (même
+// principe, autre préfixe), affiché comme une petite carte de match.
 
 export type ExactScoreEvent = {
   gameId: number;
@@ -14,6 +16,16 @@ export type ExactScoreEvent = {
   points: number;
 };
 
+export type PronoShare = {
+  gameId: number;
+  league: "nhl" | "magnus";
+  homeAbbrev: string;
+  awayAbbrev: string;
+  homeScore: number;
+  awayScore: number;
+  startTime: string;
+};
+
 export type ChatMessage = {
   id: string;
   userId: string;
@@ -22,14 +34,46 @@ export type ChatMessage = {
   createdAt: string;
   body: string;
   exact: ExactScoreEvent | null;
+  prono: PronoShare | null;
 };
 
 export const EXACT_EVENT_PREFIX = "🎯exact:";
+export const PRONO_EVENT_PREFIX = "🏒prono:";
 export const MESSAGE_MAX_LENGTH = 500;
 const INITIAL_MESSAGES = 50;
 
 export function exactEventBody(event: ExactScoreEvent): string {
   return `${EXACT_EVENT_PREFIX}${JSON.stringify(event)}`;
+}
+
+export function pronoShareBody(prono: PronoShare): string {
+  return `${PRONO_EVENT_PREFIX}${JSON.stringify(prono)}`;
+}
+
+// Préfixes réservés aux messages créés par l'appli (pas tapés à la main).
+export function isReservedBody(body: string): boolean {
+  return body.startsWith(EXACT_EVENT_PREFIX) || body.startsWith(PRONO_EVENT_PREFIX);
+}
+
+function parsePronoShare(body: string): PronoShare | null {
+  if (!body.startsWith(PRONO_EVENT_PREFIX)) return null;
+  try {
+    const p = JSON.parse(body.slice(PRONO_EVENT_PREFIX.length));
+    if (![p.gameId, p.homeScore, p.awayScore].every(Number.isFinite)) return null;
+    if (p.league !== "nhl" && p.league !== "magnus") return null;
+    if ([p.homeAbbrev, p.awayAbbrev, p.startTime].some((v) => typeof v !== "string")) return null;
+    return {
+      gameId: p.gameId,
+      league: p.league,
+      homeAbbrev: p.homeAbbrev,
+      awayAbbrev: p.awayAbbrev,
+      homeScore: p.homeScore,
+      awayScore: p.awayScore,
+      startTime: p.startTime,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function parseExactEvent(body: string): ExactScoreEvent | null {
@@ -71,6 +115,7 @@ export function toChatMessage(row: MessageRow): ChatMessage {
     createdAt: row.created_at,
     body: row.body,
     exact: parseExactEvent(row.body),
+    prono: parsePronoShare(row.body),
   };
 }
 
@@ -140,7 +185,13 @@ export async function lastMessagesByLeague(
   return last;
 }
 
+// Texte court d'un prono partagé (aperçus, notifs).
+export function pronoText(p: PronoShare): string {
+  return `🏒 Prono ${p.homeAbbrev} ${p.homeScore}-${p.awayScore} ${p.awayAbbrev}`;
+}
+
 export function messagePreview(message: ChatMessage): string {
+  if (message.prono) return `${message.username} : ${pronoText(message.prono)}`;
   if (message.exact) {
     const e = message.exact;
     return `🎯 ${message.username} : score exact ${e.homeAbbrev} ${e.homeScore}-${e.awayScore} ${e.awayAbbrev}`;

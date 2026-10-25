@@ -64,7 +64,7 @@ export default async function MatchesPage({
       getMagnusStandings().catch((): StandingsBlock[] => []),
     ]);
 
-  const [initial, dayStats, profile] = await Promise.all([
+  const [initial, dayStats, profile, myLeagues] = await Promise.all([
     loadMatchDay({ supabase, userId: user?.id ?? null, day: isDayKey(jour) ? jour : null, today }),
     user ? loadDayStats(supabase, user.id) : Promise.resolve({}),
     user
@@ -75,6 +75,18 @@ export default async function MatchesPage({
           .single()
           .then(({ data }) => data)
       : Promise.resolve(null),
+    // Ligues du joueur, pour partager un prono dans leur chat.
+    user
+      ? supabase
+          .from("league_members")
+          .select("leagues(id, name)")
+          .eq("user_id", user.id)
+          .then(({ data }) =>
+            (data ?? [])
+              .map((row) => row.leagues as unknown as { id: string; name: string } | null)
+              .filter((l): l is { id: string; name: string } => !!l),
+          )
+      : Promise.resolve([]),
   ]);
   const isPremium = profile?.is_premium ?? false;
 
@@ -90,7 +102,13 @@ export default async function MatchesPage({
       key: "matchs",
       label: "Matchs",
       content: (
-        <DayGames league={league} form={forms[league]} isPremium={isPremium} hidePremiumUpsell={hidePremiumUpsell} />
+        <DayGames
+          league={league}
+          form={forms[league]}
+          leagues={myLeagues}
+          isPremium={isPremium}
+          hidePremiumUpsell={hidePremiumUpsell}
+        />
       ),
     },
     {

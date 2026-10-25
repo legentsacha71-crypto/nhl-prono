@@ -8,6 +8,7 @@ import TeamForm from "@/components/TeamForm";
 import LiveScore from "@/components/LiveScore";
 import LivePoints from "@/components/LivePoints";
 import SubmitButton from "@/components/SubmitButton";
+import SharePronoButton, { type ShareLeague } from "@/components/SharePronoButton";
 import { TEAM_TIMEZONES, getTeamColors } from "@/lib/nhlTeams";
 import { getMagnusTeamColors } from "@/lib/magnusTeams";
 import { formatTime, isFinished, isLive, parisDateKey, type Game } from "@/lib/gameDates";
@@ -184,6 +185,22 @@ function WinPointsPreview({ game, winPoints }: { game: Game; winPoints: WinPoint
   );
 }
 
+function ShareRow({ game, prediction, leagues }: { game: Game; prediction: CardPrediction; leagues: ShareLeague[] }) {
+  return (
+    <div className="mt-3 flex justify-center">
+      <SharePronoButton
+        gameId={game.id}
+        homeAbbrev={game.homeTeam.abbrev}
+        awayAbbrev={game.awayTeam.abbrev}
+        startTime={game.startTimeUTC}
+        homeScore={prediction.home_score}
+        awayScore={prediction.away_score}
+        leagues={leagues}
+      />
+    </div>
+  );
+}
+
 export default function MatchCard({
   game,
   league,
@@ -192,6 +209,7 @@ export default function MatchCard({
   winPoints,
   stakes,
   form,
+  leagues,
   isPremium,
   hidePremiumUpsell,
 }: {
@@ -204,6 +222,8 @@ export default function MatchCard({
   // exact), pour les points en direct.
   stakes: Stakes | null;
   form: FormByTeam;
+  // Ligues du joueur, pour partager son prono dans leur chat.
+  leagues: ShareLeague[];
   isPremium: boolean;
   hidePremiumUpsell: boolean;
 }) {
@@ -233,6 +253,7 @@ export default function MatchCard({
                 <>
                   <PredictionLine prediction={prediction} />
                   <ResultChip prediction={prediction} />
+                  <ShareRow game={game} prediction={prediction} leagues={leagues} />
                 </>
               ) : (
                 <p className="text-center text-xs text-neutral-600">Pas de prono sur ce match</p>
@@ -265,6 +286,7 @@ export default function MatchCard({
                       boosted={prediction.boosted}
                     />
                   )}
+                  <ShareRow game={game} prediction={prediction} leagues={leagues} />
                 </>
               ) : (
                 <p className="text-center text-xs text-neutral-600">Pas de prono sur ce match</p>
@@ -307,6 +329,7 @@ export default function MatchCard({
                 ) : hidePremiumUpsell ? null : (
                   <p className="mt-2 text-center text-[11px] text-neutral-600">🔒 Boost x2 réservé aux membres Premium</p>
                 ))}
+              {prediction && <ShareRow game={game} prediction={prediction} leagues={leagues} />}
             </>
           ))}
       </div>

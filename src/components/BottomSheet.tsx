@@ -2,10 +2,18 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 
-// Fenêtre qui glisse depuis le bas de l'écran, façon appli native, pour les
-// questions posées à l'ouverture (notifications, mise à jour). Elle se ferme
-// uniquement par ses boutons : toucher le fond ne fait rien.
-export default function BottomSheet({ labelledBy, children }: { labelledBy: string; children: ReactNode }) {
+// Fenêtre qui glisse depuis le bas de l'écran, façon appli native (questions
+// posées à l'ouverture, partage d'un prono). Sans `onClose`, elle se ferme
+// uniquement par ses boutons ; avec, toucher le fond la ferme aussi.
+export default function BottomSheet({
+  labelledBy,
+  onClose,
+  children,
+}: {
+  labelledBy: string;
+  onClose?: () => void;
+  children: ReactNode;
+}) {
   const [shown, setShown] = useState(false);
 
   // Entrée en glissant, et pas de défilement de la page dessous.
@@ -22,6 +30,7 @@ export default function BottomSheet({ labelledBy, children }: { labelledBy: stri
   return (
     <div className="fixed inset-0 z-[65] flex items-end justify-center">
       <div
+        onClick={onClose}
         className={`absolute inset-0 bg-black/70 transition-opacity duration-300 ${shown ? "opacity-100" : "opacity-0"}`}
       />
       <div

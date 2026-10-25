@@ -3,6 +3,7 @@
 import { RotateCw } from "lucide-react";
 import MatchCard from "@/app/matches/MatchCard";
 import ShareDayButton from "@/components/ShareDayButton";
+import type { ShareLeague } from "@/components/SharePronoButton";
 import { pointsIfEndedNow, useLiveScores, type LiveBet } from "@/components/LivePoints";
 import { useMatchDay } from "@/components/MatchDayProvider";
 import { isFinished, isLive, type Game } from "@/lib/gameDates";
@@ -134,11 +135,13 @@ function Skeleton() {
 export default function DayGames({
   league,
   form,
+  leagues,
   isPremium,
   hidePremiumUpsell,
 }: {
   league: League;
   form: Record<string, FormGame[]>;
+  leagues: ShareLeague[];
   isPremium: boolean;
   hidePremiumUpsell: boolean;
 }) {
@@ -193,6 +196,7 @@ export default function DayGames({
             winPoints={leagueDay.winPoints[game.id] ?? null}
             stakes={leagueDay.stakes[game.id] ?? null}
             form={form}
+            leagues={leagues}
             isPremium={isPremium}
             hidePremiumUpsell={hidePremiumUpsell}
           />
