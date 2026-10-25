@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { FORM_LENGTH, type FormGame } from "@/lib/teamForm";
+import { FORM_LENGTH, type FormGame } from "@/lib/teamFormTypes";
 
 const GREEN = "#10b981"; // emerald-500
 const RED = "#ef4444"; // red-500

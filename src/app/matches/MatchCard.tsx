@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import { toggleBoost } from "./actions";
 import PredictionForm from "./PredictionForm";
@@ -9,32 +11,16 @@ import SubmitButton from "@/components/SubmitButton";
 import { TEAM_TIMEZONES, getTeamColors } from "@/lib/nhlTeams";
 import { getMagnusTeamColors } from "@/lib/magnusTeams";
 import { formatTime, isFinished, isLive, parisDateKey, type Game } from "@/lib/gameDates";
-import type { TeamFormMap } from "@/lib/teamForm";
+import type { CardPrediction, League, Stakes, WinPoints } from "@/lib/matchDayTypes";
+import type { FormGame } from "@/lib/teamFormTypes";
+
+type FormByTeam = Record<string, FormGame[]>;
 
 // Carte d'un match de la page Matchs, NHL ou Ligue Magnus, selon son état :
 // - à venir : points gagnables, pronostic, boost ;
 // - en direct : score, pronostic du joueur et ses points si le match
 //   finissait maintenant ;
 // - terminé : score, pronostic et points gagnés.
-
-export type League = "nhl" | "magnus";
-
-export type CardPrediction = {
-  away_score: number;
-  home_score: number;
-  boosted: boolean;
-  points: number | null;
-  is_exact_score: boolean | null;
-};
-
-export type WinPoints = {
-  homeWinProbability: number;
-  awayWinProbability: number;
-  drawProbability: number;
-  homePoints: number;
-  awayPoints: number;
-  drawPoints: number;
-};
 
 const localTimeFormats = new Map<string, Intl.DateTimeFormat>();
 
@@ -82,7 +68,7 @@ function Pulse() {
   );
 }
 
-function TeamLink({ team, league, form }: { team: Game["homeTeam"]; league: League; form: TeamFormMap }) {
+function TeamLink({ team, league, form }: { team: Game["homeTeam"]; league: League; form: FormByTeam }) {
   return (
     <Link
       href={`/matches/equipe/${league}/${team.abbrev}`}
@@ -91,7 +77,7 @@ function TeamLink({ team, league, form }: { team: Game["homeTeam"]; league: Leag
       className="flex flex-1 flex-col items-center gap-1.5 rounded-lg transition-opacity active:opacity-70"
     >
       <TeamBadge abbrev={team.abbrev} name={team.name} size={40} league={league} />
-      <TeamForm games={form.get(team.abbrev)} />
+      <TeamForm games={form[team.abbrev]} />
       <span className="text-center text-sm font-medium text-neutral-200">{team.name}</span>
     </Link>
   );
@@ -216,8 +202,8 @@ export default function MatchCard({
   winPoints: WinPoints | null;
   // Points en jeu pour le pronostic du joueur (bon vainqueur, bonus du score
   // exact), pour les points en direct.
-  stakes: { basePoints: number; bonus: number } | null;
-  form: TeamFormMap;
+  stakes: Stakes | null;
+  form: FormByTeam;
   isPremium: boolean;
   hidePremiumUpsell: boolean;
 }) {

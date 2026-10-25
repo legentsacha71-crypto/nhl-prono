@@ -12,22 +12,13 @@ import { normalizeMagnusAbbrev } from "./magnusTeams";
 // Forme récente des équipes (pastilles sous les logos dans "À venir"). Comme
 // les pronostics, le résultat se lit après 60 minutes : un match parti en
 // prolongation ou aux tirs au but compte comme une égalité.
-export type FormResult = "W" | "L" | "D";
-
-export type FormGame = {
-  result: FormResult;
-  opponent: string;
-  home: boolean;
-  teamScore: number; // score final, prolongation / tirs au but compris
-  opponentScore: number;
-  decidedIn: "REG" | "OT" | "SO";
-  startTimeUTC: string;
-};
+// Types et constante dans teamFormTypes.ts (sans code serveur), pour les
+// composants affichés dans le navigateur.
+import type { FormGame, FormResult } from "./teamFormTypes";
+export { FORM_LENGTH, type FormGame, type FormResult } from "./teamFormTypes";
 
 // Par abréviation d'équipe, du plus ancien au plus récent.
 export type TeamFormMap = Map<string, FormGame[]>;
-
-export const FORM_LENGTH = 5;
 // Matchs gardés par équipe : assez pour retrouver les 5 derniers à domicile
 // ou à l'extérieur (filtres du classement). L'affichage n'en montre que 5.
 const FORM_HISTORY = 15;

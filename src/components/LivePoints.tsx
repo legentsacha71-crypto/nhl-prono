@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { getLiveScores, getServerLiveScores, subscribeLiveScores } from "@/lib/liveScoresStore";
+import type { LiveGame } from "@/lib/liveTypes";
 
 // Points du pronostic si le match finissait maintenant, sous le score d'un
 // match en cours (mis à jour avec lui, voir liveScoresStore.ts). Seul le
@@ -9,22 +10,7 @@ import { getLiveScores, getServerLiveScores, subscribeLiveScores } from "@/lib/l
 // est nul. `basePoints` / `bonus` : points du bon vainqueur et bonus du
 // score exact de ce pronostic, avant le boost x2.
 
-type Outcome = "home" | "away" | "draw";
-
-function outcome(home: number, away: number): Outcome {
-  return home > away ? "home" : home < away ? "away" : "draw";
-}
-
-export default function LivePoints({
-  gameId,
-  initialHome,
-  initialAway,
-  predictedHome,
-  predictedAway,
-  basePoints,
-  bonus,
-  boosted,
-}: {
+export type LiveBet = {
   gameId: number;
   initialHome: number | null;
   initialAway: number | null;
@@ -33,22 +19,41 @@ export default function LivePoints({
   basePoints: number;
   bonus: number;
   boosted: boolean;
-}) {
-  const scores = useSyncExternalStore(subscribeLiveScores, getLiveScores, getServerLiveScores);
-  const live = scores[gameId];
-  const home = live ? live.home : initialHome;
-  const away = live ? live.away : initialAway;
+};
 
-  // Match fini : le score l'annonce déjà (« points calculés sous 5 min »).
+type Outcome = "home" | "away" | "draw";
+
+function outcome(home: number, away: number): Outcome {
+  return home > away ? "home" : home < away ? "away" : "draw";
+}
+
+// Points si le match s'arrêtait sur le score en direct ; null tant que le
+// score n'est pas connu ou une fois le match fini (les vrais points arrivent).
+export function pointsIfEndedNow(bet: LiveBet, live: LiveGame | undefined): { points: number; exact: boolean } | null {
+  const home = live ? live.home : bet.initialHome;
+  const away = live ? live.away : bet.initialAway;
   if (live?.state === "OFF" || home === null || away === null) return null;
-
   const extraTime = /Prolongation|Tirs au but/.test(live?.detail ?? "");
   // En prolongation, le score affiché vaut égalité à la fin du temps réglementaire.
-  const regulation = extraTime ? { home: Math.min(home, away), away: Math.min(home, away) } : { home, away };
-  const winning = outcome(regulation.home, regulation.away) === outcome(predictedHome, predictedAway);
-  const exact = winning && regulation.home === predictedHome && regulation.away === predictedAway;
-  const multiplier = boosted ? 2 : 1;
-  const points = winning ? (basePoints + (exact ? bonus : 0)) * multiplier : 0;
+  const regHome = extraTime ? Math.min(home, away) : home;
+  const regAway = extraTime ? Math.min(home, away) : away;
+  const winning = outcome(regHome, regAway) === outcome(bet.predictedHome, bet.predictedAway);
+  const exact = winning && regHome === bet.predictedHome && regAway === bet.predictedAway;
+  const points = winning ? (bet.basePoints + (exact ? bet.bonus : 0)) * (bet.boosted ? 2 : 1) : 0;
+  return { points, exact };
+}
+
+export function useLiveScores() {
+  return useSyncExternalStore(subscribeLiveScores, getLiveScores, getServerLiveScores);
+}
+
+export default function LivePoints(bet: LiveBet) {
+  const scores = useLiveScores();
+  const result = pointsIfEndedNow(bet, scores[bet.gameId]);
+  // Match fini : le score l'annonce déjà (« points calculés sous 5 min »).
+  if (!result) return null;
+  const { points, exact } = result;
+  const winning = points > 0;
 
   return (
     <div className="mt-2 flex justify-center">
