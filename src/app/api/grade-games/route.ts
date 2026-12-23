@@ -88,6 +88,13 @@ export async function GET(request: NextRequest) {
 
   const gameIds = [...new Set((ungraded ?? []).map((p) => p.game_id))];
 
+  // Rien à noter (la plupart des passages, toutes les 5 min) : on s'arrête
+  // avant de charger les stats des deux compétitions, pour ne pas consommer
+  // de temps de calcul sur Vercel.
+  if (gameIds.length === 0) {
+    return NextResponse.json({ gradedGames: 0, gradedPredictions: 0, overtakes: 0 });
+  }
+
   // NHL et Ligue Magnus ont chacune leur propre source de stats d'équipe :
   // on charge les deux une seule fois en parallèle, puis on choisit la
   // bonne paire stats/moyenne pour chaque match selon sa compétition (voir

@@ -30,6 +30,7 @@ import RecentPredictions, {
   latestPlayed,
   toRecentPrediction,
 } from "@/components/RecentPredictions";
+import { formatPoints } from "@/lib/formatPoints";
 
 function formatLockCountdown(lockAt: string): string {
   const diffMs = new Date(lockAt).getTime() - Date.now();
@@ -278,7 +279,7 @@ export default async function ProfilPage() {
               <RingInfoBadge />
               {nextRingTier && (
                 <span className="text-neutral-600">
-                  encore {nextRingTier.threshold - combinedPoints} pts pour{" "}
+                  encore {formatPoints(nextRingTier.threshold - combinedPoints)} pts pour{" "}
                   {nextRingTier.label}
                 </span>
               )}

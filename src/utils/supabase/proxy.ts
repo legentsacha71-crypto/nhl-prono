@@ -52,6 +52,9 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/confidentialite") ||
     request.nextUrl.pathname.startsWith("/assistance") ||
     request.nextUrl.pathname.startsWith("/auth/") ||
+    // Partage de pronos : ouvert par des gens sans compte, et par les
+    // aperçus de liens (WhatsApp, iMessage…).
+    request.nextUrl.pathname.startsWith("/partage/") ||
     isInviteLink;
 
   if (!user && !isAuthPage && !isApiRoute && !isPublicPage) {

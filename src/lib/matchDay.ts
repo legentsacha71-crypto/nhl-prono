@@ -17,7 +17,8 @@ import {
 } from "./magnusStats";
 import { calculatePointsBreakdown, estimateWinPoints, expectedGoals, scoreProbabilityGrid } from "./scoring";
 import { isFinished, isLive, matchDayKey, type Game } from "./gameDates";
-import type { CardPrediction, DayStat, LeagueDay, MatchDay, Stakes, WinPoints } from "./matchDayTypes";
+import type { CardPrediction, DayStat, FriendPick, LeagueDay, MatchDay, Stakes, WinPoints } from "./matchDayTypes";
+import { createAdminClient } from "@/utils/supabase/admin";
 
 // Chargement d'un jour de match de la page Matchs (NHL + Ligue Magnus), côté
 // serveur : par la page pour le premier jour affiché, puis par
@@ -65,6 +66,75 @@ async function nextGameDay(upcoming: Game[], day: string, season: () => Promise<
   const later = (games: Game[]) =>
     games.map((g) => matchDayKey(g.startTimeUTC)).filter((d) => d > day).sort()[0] ?? null;
   return later(upcoming) ?? later(await season().catch(() => []));
+}
+
+// Potes du joueur : ses amis et les membres de ses ligues.
+async function friendIds(userId: string): Promise<string[]> {
+  const admin = createAdminClient();
+  const [{ data: friendships }, { data: memberships }] = await Promise.all([
+    admin
+      .from("friendships")
+      .select("requester_id, addressee_id")
+      .eq("status", "accepted")
+      .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`),
+    admin.from("league_members").select("league_id").eq("user_id", userId),
+  ]);
+  const ids = new Set<string>();
+  for (const f of friendships ?? []) ids.add(f.requester_id === userId ? f.addressee_id : f.requester_id);
+  const leagueIds = (memberships ?? []).map((m) => m.league_id as string);
+  if (leagueIds.length > 0) {
+    const { data: mates } = await admin.from("league_members").select("user_id").in("league_id", leagueIds);
+    for (const m of mates ?? []) ids.add(m.user_id as string);
+  }
+  ids.delete(userId);
+  return [...ids];
+}
+
+// Pronos des potes sur ces matchs. Lus avec le client admin (les règles de
+// la base ne montrent les pronos des autres qu'une fois notés), mais révélés
+// seulement pour les matchs commencés ; pour les autres, juste leur nombre.
+async function loadFriendPicks(
+  userId: string,
+  games: Game[],
+  now: number,
+): Promise<{ picks: Map<number, FriendPick[]>; counts: Map<number, number> }> {
+  const picks = new Map<number, FriendPick[]>();
+  const counts = new Map<number, number>();
+  if (games.length === 0) return { picks, counts };
+  const friends = await friendIds(userId);
+  if (friends.length === 0) return { picks, counts };
+
+  const admin = createAdminClient();
+  const [{ data: rows }, { data: profiles }] = await Promise.all([
+    admin
+      .from("predictions")
+      .select("user_id, game_id, home_score, away_score, points, is_exact_score")
+      .in("game_id", games.map((g) => g.id))
+      .in("user_id", friends),
+    admin.from("profiles").select("id, username").in("id", friends),
+  ]);
+  const username = new Map((profiles ?? []).map((p) => [p.id as string, p.username as string]));
+  const started = new Set(
+    games.filter((g) => isLive(g) || isFinished(g) || Date.parse(g.startTimeUTC) <= now).map((g) => g.id),
+  );
+  for (const row of rows ?? []) {
+    const gameId = row.game_id as number;
+    if (!started.has(gameId)) {
+      counts.set(gameId, (counts.get(gameId) ?? 0) + 1);
+      continue;
+    }
+    const list = picks.get(gameId) ?? [];
+    list.push({
+      userId: row.user_id as string,
+      username: username.get(row.user_id as string) ?? "?",
+      home: row.home_score as number,
+      away: row.away_score as number,
+      points: (row.points as number | null) ?? null,
+      exact: Boolean(row.is_exact_score),
+    });
+    picks.set(gameId, list);
+  }
+  return { picks, counts };
 }
 
 type Sources = {
@@ -126,14 +196,18 @@ export async function loadMatchDay({
   const games = day === (requested ?? today) ? firstGames : await gamesOf(day, today);
 
   const ids = [...games.nhl, ...games.magnus].map((g) => g.id);
-  const { data: rows } =
+  const [{ data: rows }, friendData] = await Promise.all([
     userId && ids.length > 0
-      ? await supabase
+      ? supabase
           .from("predictions")
           .select("game_id, away_score, home_score, boosted, points, is_exact_score")
           .eq("user_id", userId)
           .in("game_id", ids)
-      : { data: [] };
+      : Promise.resolve({ data: [] }),
+    userId
+      ? loadFriendPicks(userId, [...games.nhl, ...games.magnus], now).catch(() => null)
+      : Promise.resolve(null),
+  ]);
   const predictions = new Map<number, CardPrediction>(
     (rows ?? []).map((p) => [p.game_id as number, p as CardPrediction]),
   );
@@ -146,10 +220,23 @@ export async function loadMatchDay({
     season: () => Promise<Game[]>,
     emptyMessage: string,
   ): Promise<LeagueDay> => {
-    const out: LeagueDay = { games: list, predictions: {}, winPoints: {}, stakes: {}, nextDay: null, emptyMessage };
+    const out: LeagueDay = {
+      games: list,
+      predictions: {},
+      winPoints: {},
+      stakes: {},
+      friends: {},
+      friendCounts: {},
+      nextDay: null,
+      emptyMessage,
+    };
     for (const game of list) {
       const prediction = predictions.get(game.id);
       if (prediction) out.predictions[game.id] = prediction;
+      const friendPicks = friendData?.picks.get(game.id);
+      if (friendPicks) out.friends[game.id] = friendPicks;
+      const friendCount = friendData?.counts.get(game.id);
+      if (friendCount) out.friendCounts[game.id] = friendCount;
       if (!isLive(game) && !isFinished(game)) {
         const wp = winPointsFor(game, stats, leagueAvg);
         if (wp) out.winPoints[game.id] = wp;

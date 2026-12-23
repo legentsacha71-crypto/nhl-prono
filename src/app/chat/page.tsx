@@ -6,6 +6,7 @@ import TopBar from "@/components/TopBar";
 import { getUnreadCount } from "@/lib/unreadCount";
 import { getMyLeagues } from "@/lib/myLeagues";
 import LeagueCard from "@/components/LeagueCard";
+import PageTitle from "@/components/PageTitle";
 
 // Icône chat du haut : les ligues du joueur avec leur dernier message ; une
 // seule ligue = son chat directement.
@@ -30,13 +31,7 @@ export default async function ChatPage() {
     <div className="min-h-screen p-6 pt-28 pb-24">
       <TopBar />
       <div className="mx-auto w-full max-w-md space-y-6">
-        <div className="relative overflow-hidden rounded-2xl border border-sky-900/40 bg-gradient-to-br from-sky-600/20 via-neutral-900 to-neutral-950 p-5 text-center shadow-xl shadow-black/30">
-          <div className="pointer-events-none absolute -right-6 -top-6 text-8xl opacity-10">💬</div>
-          <h1 className="text-3xl font-black italic tracking-tight text-neutral-50">
-            Le <span className="text-sky-400">chat</span>
-          </h1>
-          <p className="mt-1 text-sm text-neutral-400">Chambre tes amis de ligue 😏</p>
-        </div>
+        <PageTitle lead="Le" accent="chat" />
 
         {sorted.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-neutral-700 bg-neutral-900 p-6 text-center text-sm text-neutral-400">

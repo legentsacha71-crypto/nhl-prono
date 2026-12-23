@@ -12,11 +12,13 @@ function ordinal(rank: number): string {
 function Change({ change }: { change: number }) {
   if (change > 0) return <span className="text-xs font-semibold text-emerald-400">▲ {change}</span>;
   if (change < 0) return <span className="text-xs font-semibold text-red-400">▼ {-change}</span>;
-  return <span className="text-xs text-neutral-600">=</span>;
+  // Pas de mouvement : rien (un « = » gris ressemblait à un bug).
+  return null;
 }
 
 export default function RankCard({ general, leagues }: { general: Place | null; leagues: LeaguePlace[] }) {
   if (!general && leagues.length === 0) return null;
+  const moved = (general?.change ?? 0) !== 0 || leagues.some((l) => l.change !== 0);
   return (
     <div className="w-full max-w-md rounded-2xl border border-neutral-800 bg-neutral-900 p-4 shadow-lg shadow-black/20">
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-neutral-500">Ta place</p>
@@ -53,7 +55,7 @@ export default function RankCard({ general, leagues }: { general: Place | null; 
           ))}
         </ul>
       )}
-      <p className="mt-2 text-[11px] text-neutral-600">▲▼ : places gagnées ou perdues depuis hier</p>
+      {moved && <p className="mt-2 text-[11px] text-neutral-600">▲▼ : places gagnées ou perdues depuis hier</p>}
     </div>
   );
 }

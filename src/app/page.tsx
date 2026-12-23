@@ -7,7 +7,6 @@ import { isMagnusGameId } from "@/lib/competition";
 import TopBar from "@/components/TopBar";
 import { getUnreadCount } from "@/lib/unreadCount";
 import SeasonCountdown from "@/components/SeasonCountdown";
-import Logo from "@/components/Logo";
 import { RulesList } from "@/components/RulesCard";
 import SocialLinks from "@/components/SocialLinks";
 import TopPicksCarousel from "@/components/TopPicksCarousel";
@@ -75,10 +74,9 @@ export default async function Home() {
   return (
     <div className="flex min-h-screen flex-col items-center gap-4 p-6 pt-28 pb-24">
       <TopBar />
-      <div className="mb-2 text-center">
-        <Logo size="lg" className="justify-center" />
-        <p className="mt-2 text-neutral-400">Content de te revoir, {profile?.username ?? user?.email}</p>
-      </div>
+      <p className="w-full max-w-md px-1 text-sm text-neutral-400">
+        Content de te revoir, <span className="font-semibold text-neutral-200">{profile?.username ?? user?.email}</span>
+      </p>
 
       {user && (
         <div className="relative w-full max-w-md overflow-hidden rounded-2xl border border-sky-900/40 bg-gradient-to-br from-sky-600/20 via-neutral-900 to-neutral-950 p-5 text-center shadow-xl shadow-black/30">

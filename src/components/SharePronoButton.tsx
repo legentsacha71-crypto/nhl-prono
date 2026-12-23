@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Check, MessageCircle, Send, Share2 } from "lucide-react";
+import { Check, Image as ImageIcon, MessageCircle, Send, Share2 } from "lucide-react";
 import BottomSheet from "@/components/BottomSheet";
 import { sharePrediction } from "@/app/leagues/[id]/chat/actions";
 import { hapticSuccess, hapticTap } from "@/lib/native";
-import { shareOrCopy } from "@/lib/share";
+import { fetchShareImage, shareImageLink } from "@/lib/share";
+import { createShareLink } from "@/app/partage/actions";
 
 // « Partager » sur la carte d'un match pronostiqué : envoie le prono dans le
 // chat d'une de ses ligues (il y apparaît comme une petite carte de match),
@@ -33,9 +34,11 @@ export default function SharePronoButton({
   startTime,
   homeScore,
   awayScore,
+  league,
   leagues,
 }: {
   gameId: number;
+  league: "nhl" | "magnus";
   homeAbbrev: string;
   awayAbbrev: string;
   startTime: string;
@@ -48,6 +51,8 @@ export default function SharePronoButton({
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Lien et image préparés à l'ouverture de la fenêtre.
+  const [prepared, setPrepared] = useState<{ url: string; file: File | null } | null>(null);
   const [, startTransition] = useTransition();
   const titleId = `share-prono-${gameId}`;
   const when = KICKOFF.format(new Date(startTime));
@@ -70,9 +75,28 @@ export default function SharePronoButton({
     });
   }
 
+  useEffect(() => {
+    if (!open || prepared) return;
+    let cancelled = false;
+    createShareLink({ kind: "prono", league, games: [{ id: gameId, home: homeAbbrev, away: awayAbbrev }] })
+      .then(async (link) => {
+        if (!link.url) throw new Error(link.error);
+        const file = await fetchShareImage(link.url);
+        if (!cancelled) setPrepared({ url: link.url, file });
+      })
+      .catch(() => {
+        if (!cancelled) setError("Image indisponible, réessaie.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, prepared, league, gameId, homeAbbrev, awayAbbrev]);
+
   async function shareElsewhere() {
-    const text = `🏒 Mon prono pour ${homeAbbrev} – ${awayAbbrev} (${when}) : ${homeScore}-${awayScore}\n\nEt toi, tu dis quoi ? Viens pronostiquer sur La Nuit Hockey 👇`;
-    if ((await shareOrCopy({ title: "Mon prono · La Nuit Hockey", text, url: window.location.origin })) === "copied") {
+    if (!prepared) return;
+    const text = `🏒 Mon prono pour ${homeAbbrev} – ${awayAbbrev} : ${homeScore}-${awayScore}. Et toi, tu dis quoi ?`;
+    const result = await shareImageLink({ title: "Mon prono · La Nuit Hockey", text, ...prepared });
+    if (result === "copied") {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -151,11 +175,13 @@ export default function SharePronoButton({
             <button
               type="button"
               onClick={shareElsewhere}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-700 py-3 text-sm font-semibold text-neutral-100 transition-transform active:scale-[0.98]"
+              disabled={!prepared}
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-700 py-3 text-sm font-semibold text-neutral-100 transition-transform active:scale-[0.98] disabled:opacity-60"
             >
-              {copied ? <Check size={16} aria-hidden="true" /> : <Share2 size={16} aria-hidden="true" />}
-              {copied ? "Message copié !" : "Dans une autre appli (WhatsApp, SMS…)"}
+              {copied ? <ImageIcon size={16} aria-hidden="true" /> : <Share2 size={16} aria-hidden="true" />}
+              {copied ? "Lien copié !" : prepared ? "En image, dans une autre appli" : "Préparation de l'image…"}
             </button>
+            <p className="mt-1 text-center text-[11px] text-neutral-500">WhatsApp, Insta, SMS… avec une belle image de ton prono</p>
             <button
               type="button"
               onClick={() => setOpen(false)}

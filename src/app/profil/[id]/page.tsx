@@ -22,6 +22,7 @@ import RecentPredictions, {
   latestPlayed,
   toRecentPrediction,
 } from "@/components/RecentPredictions";
+import { formatPoints } from "@/lib/formatPoints";
 
 // Profil en lecture seule d'un autre joueur (accessible depuis le
 // classement ou la liste d'amis). Contrairement à /profil (son propre
@@ -224,7 +225,7 @@ export default async function PlayerProfilePage({
               <RingInfoBadge />
               {nextRingTier && (
                 <span className="text-neutral-600">
-                  encore {nextRingTier.threshold - combinedPoints} pts pour{" "}
+                  encore {formatPoints(nextRingTier.threshold - combinedPoints)} pts pour{" "}
                   {nextRingTier.label}
                 </span>
               )}

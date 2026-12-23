@@ -27,11 +27,25 @@ export type WinPoints = {
 // score exact (avant le boost x2).
 export type Stakes = { basePoints: number; bonus: number };
 
+// Prono d'un pote (ami ou membre d'une ligue du joueur), visible seulement
+// une fois le match commencé : impossible de s'en inspirer.
+export type FriendPick = {
+  userId: string;
+  username: string;
+  home: number;
+  away: number;
+  points: number | null;
+  exact: boolean;
+};
+
 export type LeagueDay = {
   games: Game[];
   predictions: Record<number, CardPrediction>;
   winPoints: Record<number, WinPoints>;
   stakes: Record<number, Stakes>;
+  // Matchs commencés : les pronos des potes ; à venir : combien en ont fait.
+  friends: Record<number, FriendPick[]>;
+  friendCounts: Record<number, number>;
   // Prochain jour avec des matchs, pour un jour sans match.
   nextDay: string | null;
   emptyMessage: string;

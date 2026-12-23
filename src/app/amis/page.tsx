@@ -10,6 +10,8 @@ import RankAvatar from "@/components/RankAvatar";
 import SubmitButton from "@/components/SubmitButton";
 import FriendRequestActions from "@/components/FriendRequestActions";
 import FriendSearch, { type FriendRelation } from "@/components/FriendSearch";
+import PageTitle from "@/components/PageTitle";
+import { formatPoints } from "@/lib/formatPoints";
 
 type Profile = { username: string; avatar_url: string | null } | null;
 
@@ -63,13 +65,7 @@ export default async function FriendsPage() {
     <div className="min-h-screen p-6 pt-28 pb-24">
       <TopBar />
       <div className="mx-auto w-full max-w-md space-y-6">
-        <div className="relative overflow-hidden rounded-2xl border border-sky-900/40 bg-gradient-to-br from-sky-600/20 via-neutral-900 to-neutral-950 p-5 text-center shadow-xl shadow-black/30">
-          <div className="pointer-events-none absolute -right-6 -top-6 text-8xl opacity-10">👥</div>
-          <h1 className="text-3xl font-black italic tracking-tight text-neutral-50">
-            Mes <span className="text-sky-400">amis</span>
-          </h1>
-          <p className="mt-1 text-sm text-neutral-400">Ajoute tes potes et compare vos points 🏒</p>
-        </div>
+        <PageTitle lead="Mes" accent="amis" />
 
         <section className="space-y-2">
           <h2 className="px-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-neutral-500">Ajouter un ami</h2>
@@ -140,7 +136,7 @@ export default async function FriendsPage() {
                         </span>
                       )}
                     </Link>
-                    <span className="font-display text-lg tracking-wide text-sky-400">{entry.totalPoints}</span>
+                    <span className="font-display text-lg tracking-wide text-sky-400">{formatPoints(entry.totalPoints)}</span>
                     {/* Colonne de largeur fixe : les points restent alignés sur la
                         ligne du joueur, qui n'a pas de bouton Retirer. */}
                     <span className="flex w-11 justify-end">

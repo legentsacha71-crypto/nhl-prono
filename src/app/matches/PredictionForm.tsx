@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { unstable_isUnrecognizedActionError } from "next/navigation";
+import { Minus, Plus } from "lucide-react";
 import { submitPrediction } from "./actions";
 import { hapticTap } from "@/lib/native";
 import { MAX_PREDICTED_SCORE } from "@/lib/predictionRules";
@@ -35,6 +36,75 @@ function digitsOnly(value: string) {
   return value.replace(/\D/g, "").slice(0, 2);
 }
 const RETRY_DELAY_MS = 1500;
+
+// − / + : un but de moins ou de plus sans ouvrir le clavier. Depuis une
+// case vide, « + » met 1 et « − » met 0.
+function stepScore(current: string, delta: number): string {
+  if (current === "") return delta > 0 ? "1" : "0";
+  return String(Math.min(MAX_PREDICTED_SCORE, Math.max(0, Number(current) + delta)));
+}
+
+const STEP_BUTTON =
+  "flex h-9 w-9 items-center justify-center rounded-full bg-neutral-800 text-neutral-300 transition-transform active:scale-90 disabled:opacity-30";
+
+function ScoreStepper({
+  id,
+  team,
+  value,
+  locked,
+  onChange,
+}: {
+  id: string;
+  team: string;
+  value: string;
+  locked: boolean;
+  onChange: (value: string) => void;
+}) {
+  function step(delta: number) {
+    void hapticTap();
+    onChange(stepScore(value, delta));
+  }
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <label htmlFor={id} className="text-xs text-neutral-500">
+        {team}
+      </label>
+      <div className="flex items-center gap-1">
+        {!locked && (
+          <button
+            type="button"
+            aria-label={`Un but de moins pour ${team}`}
+            disabled={value === "0"}
+            onClick={() => step(-1)}
+            className={STEP_BUTTON}
+          >
+            <Minus size={16} aria-hidden="true" />
+          </button>
+        )}
+        <input
+          id={id}
+          {...SCORE_INPUT_PROPS}
+          disabled={locked}
+          value={value}
+          placeholder="–"
+          onChange={(e) => onChange(digitsOnly(e.target.value))}
+          className="h-12 w-12 rounded-lg border border-neutral-700 bg-neutral-800 text-center font-display text-2xl leading-none text-neutral-50 placeholder:text-neutral-600 transition-colors focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/50 disabled:opacity-50"
+        />
+        {!locked && (
+          <button
+            type="button"
+            aria-label={`Un but de plus pour ${team}`}
+            disabled={value !== "" && Number(value) >= MAX_PREDICTED_SCORE}
+            onClick={() => step(1)}
+            className={STEP_BUTTON}
+          >
+            <Plus size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 // Plus de bouton "Valider" : chaque score tapé est sauvegardé automatiquement
 // après une courte pause (debounce), directement via la Server Action —
@@ -163,63 +233,38 @@ export default function PredictionForm({
     <span className="text-neutral-700">&nbsp;</span>
   );
 
+  function change(side: "home" | "away", value: string) {
+    if (side === "home") {
+      setHomeScore(value);
+      scheduleSave(awayScore, value);
+    } else {
+      setAwayScore(value);
+      scheduleSave(value, homeScore);
+    }
+  }
+
   return (
-    // Le texte de statut à droite ("Enregistrement…", etc.) a une largeur
-    // variable qui décale visuellement les cases de score si on centre
-    // juste la rangée entière. Pour garder les cases parfaitement centrées
-    // quel que soit le texte affiché, on duplique ce même contenu, invisible,
-    // à gauche : les deux côtés ont alors toujours une largeur identique.
-    <div className="mt-3 flex items-end justify-center gap-3">
-      <span
-        aria-hidden="true"
-        className="invisible pb-2 text-center text-[11px]"
-      >
-        {statusContent}
-      </span>
-      <div className="flex items-end gap-3">
-        <div className="flex flex-col items-center">
-          <label
-            htmlFor={`home-${gameId}`}
-            className="text-xs text-neutral-500"
-          >
-            {homeAbbrev}
-          </label>
-          <input
-            id={`home-${gameId}`}
-            {...SCORE_INPUT_PROPS}
-            disabled={locked}
-            value={homeScore}
-            onChange={(e) => {
-              const value = digitsOnly(e.target.value);
-              setHomeScore(value);
-              scheduleSave(awayScore, value);
-            }}
-            className="w-16 rounded-md border border-neutral-700 bg-neutral-950 p-2 text-center text-neutral-100 transition-colors focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/50 disabled:opacity-50"
-          />
-        </div>
-        <span className="pb-2 text-sm text-neutral-600">-</span>
-        <div className="flex flex-col items-center">
-          <label
-            htmlFor={`away-${gameId}`}
-            className="text-xs text-neutral-500"
-          >
-            {awayAbbrev}
-          </label>
-          <input
-            id={`away-${gameId}`}
-            {...SCORE_INPUT_PROPS}
-            disabled={locked}
-            value={awayScore}
-            onChange={(e) => {
-              const value = digitsOnly(e.target.value);
-              setAwayScore(value);
-              scheduleSave(value, homeScore);
-            }}
-            className="w-16 rounded-md border border-neutral-700 bg-neutral-950 p-2 text-center text-neutral-100 transition-colors focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/50 disabled:opacity-50"
-          />
-        </div>
+    <div className="mt-3">
+      <div className="flex items-end justify-center gap-2">
+        <ScoreStepper
+          id={`home-${gameId}`}
+          team={homeAbbrev}
+          value={homeScore}
+          locked={locked}
+          onChange={(value) => change("home", value)}
+        />
+        <span className="pb-3 text-sm text-neutral-600">-</span>
+        <ScoreStepper
+          id={`away-${gameId}`}
+          team={awayAbbrev}
+          value={awayScore}
+          locked={locked}
+          onChange={(value) => change("away", value)}
+        />
       </div>
-      <span className="pb-2 text-center text-[11px]">{statusContent}</span>
+      <p className="mt-1.5 h-4 text-center text-[11px]" aria-live="polite">
+        {statusContent}
+      </p>
     </div>
   );
 }

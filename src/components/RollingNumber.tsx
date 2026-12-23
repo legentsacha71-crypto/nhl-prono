@@ -111,7 +111,10 @@ export default function RollingNumber({
         <span
           key={`${digits.length}-${i}`}
           aria-hidden="true"
-          className="relative inline-block h-[1em] overflow-hidden leading-none"
+          // Petit espace avant chaque groupe de trois chiffres (12 695).
+          className={`relative inline-block h-[1em] overflow-hidden leading-none ${
+            i > 0 && (digits.length - i) % 3 === 0 ? "ml-[0.2em]" : ""
+          }`}
         >
           {/* Largeur d'un chiffre, pour que le nombre ne bouge pas. */}
           <span className="invisible">0</span>

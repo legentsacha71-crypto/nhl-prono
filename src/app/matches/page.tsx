@@ -8,7 +8,6 @@ import { getUnreadCount } from "@/lib/unreadCount";
 import SlidingTabs from "@/components/SlidingTabs";
 import LeagueSwitch from "@/components/LeagueSwitch";
 import DayStrip from "@/components/DayStrip";
-import DayHeading from "@/components/DayHeading";
 import DayGames from "@/components/DayGames";
 import MatchDayProvider from "@/components/MatchDayProvider";
 import StandingsPanel, { type LiveGame } from "@/components/StandingsTable";
@@ -144,18 +143,10 @@ export default async function MatchesPage({
   return (
     <div className="min-h-screen p-6 pt-28 pb-24">
       <TopBar />
+      <h1 className="sr-only">Les matchs</h1>
       <MatchDayProvider initial={initial} today={today}>
         <div className="mx-auto w-full max-w-md space-y-4">
           <DayStrip dayStats={dayStats} />
-
-          <div className="relative overflow-hidden rounded-2xl border border-sky-900/40 bg-gradient-to-br from-sky-600/20 via-neutral-900 to-neutral-950 p-5 text-center shadow-xl shadow-black/30">
-            <div className="pointer-events-none absolute -right-6 -top-6 text-8xl opacity-10">🏒</div>
-            <h1 className="text-3xl font-black italic tracking-tight text-neutral-50">
-              Les <span className="text-sky-400">matchs</span>
-            </h1>
-            <p className="mt-1 text-sm text-neutral-400">Pronostique et grimpe au classement 🥅</p>
-            <DayHeading />
-          </div>
 
           <LeagueSwitch
             defaultLeague={initial.nhl.games.length === 0 && initial.magnus.games.length > 0 ? "magnus" : "nhl"}

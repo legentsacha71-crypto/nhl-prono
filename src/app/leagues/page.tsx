@@ -5,6 +5,7 @@ import { getUnreadCount } from "@/lib/unreadCount";
 import { getMyLeagues } from "@/lib/myLeagues";
 import LeagueCard from "@/components/LeagueCard";
 import LeagueForms from "@/components/LeagueForms";
+import PageTitle from "@/components/PageTitle";
 
 export default async function LeaguesPage({
   searchParams,
@@ -22,17 +23,7 @@ export default async function LeaguesPage({
     <div className="min-h-screen p-6 pt-28 pb-24">
       <TopBar />
       <div className="mx-auto w-full max-w-md space-y-6">
-        <div className="relative overflow-hidden rounded-2xl border border-sky-900/40 bg-gradient-to-br from-sky-600/20 via-neutral-900 to-neutral-950 p-5 text-center shadow-xl shadow-black/30">
-          <div className="pointer-events-none absolute -right-6 -top-6 text-8xl opacity-10">
-            🏒
-          </div>
-          <h1 className="text-3xl font-black italic tracking-tight text-neutral-50">
-            Mes <span className="text-sky-400">ligues</span>
-          </h1>
-          <p className="mt-1 text-sm text-neutral-400">
-            Défie tes amis, grimpe au sommet du classement 🏆
-          </p>
-        </div>
+        <PageTitle lead="Mes" accent="ligues" />
 
         {error && (
           <p className="rounded-xl border border-red-900 bg-red-950 p-3 text-sm text-red-400">

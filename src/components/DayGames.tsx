@@ -8,6 +8,7 @@ import { pointsIfEndedNow, useLiveScores, type LiveBet } from "@/components/Live
 import { useMatchDay } from "@/components/MatchDayProvider";
 import { isFinished, isLive, type Game } from "@/lib/gameDates";
 import { dayTitle, type CardPrediction, type League, type LeagueDay } from "@/lib/matchDayTypes";
+import { dotStyle } from "@/components/TeamForm";
 import type { FormGame } from "@/lib/teamFormTypes";
 
 // Matchs du jour choisi pour une compétition (onglet « Matchs » de la page
@@ -121,6 +122,27 @@ function DaySummary({ data }: { data: LeagueDay }) {
   );
 }
 
+// Légende, une fois en tête de liste, des pastilles de forme affichées sous
+// chaque équipe (TeamForm).
+function FormLegend() {
+  const items = [
+    { kind: "W", label: "victoire" },
+    { kind: "L", label: "défaite" },
+    { kind: "OTW", label: "prolongation" },
+  ] as const;
+  return (
+    <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-neutral-500">
+      <span>5 derniers matchs :</span>
+      {items.map(({ kind, label }) => (
+        <span key={kind} className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full" style={dotStyle(kind)} aria-hidden="true" />
+          {label}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 function Skeleton() {
   return (
     <div className="space-y-3" aria-busy="true">
@@ -185,6 +207,7 @@ export default function DayGames({
   return (
     <div className="space-y-3">
       <DaySummary data={leagueDay} />
+      {leagueDay.games.some((g) => form[g.homeTeam.abbrev]?.length || form[g.awayTeam.abbrev]?.length) && <FormLegend />}
       <ul className="space-y-3">
         {leagueDay.games.map((game) => (
           <MatchCard
@@ -197,12 +220,22 @@ export default function DayGames({
             stakes={leagueDay.stakes[game.id] ?? null}
             form={form}
             leagues={leagues}
+            friends={leagueDay.friends[game.id]}
+            friendCount={leagueDay.friendCounts[game.id]}
             isPremium={isPremium}
             hidePremiumUpsell={hidePremiumUpsell}
           />
         ))}
       </ul>
-      {text && <ShareDayButton text={text} />}
+      {text && (
+        <ShareDayButton
+          text={text}
+          league={league}
+          games={leagueDay.games
+            .filter((g) => leagueDay.predictions[g.id])
+            .map((g) => ({ id: g.id, home: g.homeTeam.abbrev, away: g.awayTeam.abbrev }))}
+        />
+      )}
     </div>
   );
 }

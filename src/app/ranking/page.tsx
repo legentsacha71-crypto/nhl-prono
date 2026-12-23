@@ -12,6 +12,8 @@ import { getUnreadCount } from "@/lib/unreadCount";
 import RankingBoard from "@/components/RankingBoard";
 import LeagueSwitch from "@/components/LeagueSwitch";
 import SlidingTabs from "@/components/SlidingTabs";
+import PageTitle from "@/components/PageTitle";
+import { formatPoints } from "@/lib/formatPoints";
 
 // Onglets "Général" / "Semaine" d'une compétition : le classement de la
 // semaine (lundi-dimanche, heure de Paris) redonne leur chance aux joueurs
@@ -61,7 +63,7 @@ function CompetitionRanking({
                   <span className="font-semibold">
                     {winners.map((w) => w.username).join(", ")}
                   </span>{" "}
-                  ({winners[0].totalPoints} pts)
+                  ({formatPoints(winners[0].totalPoints)} pts)
                 </p>
               )}
               <RankingBoard
@@ -90,17 +92,7 @@ export default async function RankingPage() {
     <div className="min-h-screen p-6 pt-28 pb-24">
       <TopBar />
       <div className="mx-auto w-full max-w-md space-y-4">
-        <div className="relative overflow-hidden rounded-2xl border border-sky-900/40 bg-gradient-to-br from-sky-600/20 via-neutral-900 to-neutral-950 p-5 text-center shadow-xl shadow-black/30">
-          <div className="pointer-events-none absolute -right-6 -top-6 text-8xl opacity-10">
-            🏆
-          </div>
-          <h1 className="text-3xl font-black italic tracking-tight text-neutral-50">
-            Le <span className="text-sky-400">classement</span>
-          </h1>
-          <p className="mt-1 text-sm text-neutral-400">
-            Qui dominera la saison ? 🔥
-          </p>
-        </div>
+        <PageTitle lead="Le" accent="classement" />
 
         <LeagueSwitch
           nhlContent={

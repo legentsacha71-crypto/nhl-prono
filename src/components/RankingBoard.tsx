@@ -1,6 +1,7 @@
 import Link from "next/link";
 import RankAvatar from "@/components/RankAvatar";
 import type { RankingEntry } from "@/lib/ranking";
+import { formatPoints } from "@/lib/formatPoints";
 
 // Style du podium des 3 premiers : placement explicite en grille (colonne
 // 2 = 1er, 1 = 2e, 3 = 3e) plutôt que l'ordre du tableau, pour garder le 1er
@@ -86,7 +87,7 @@ export default function RankingBoard({
                 <span
                   className={`font-display text-xl leading-none tracking-wide ${style.label}`}
                 >
-                  {entry.totalPoints}
+                  {formatPoints(entry.totalPoints)}
                 </span>
               </Link>
             );
@@ -126,7 +127,7 @@ export default function RankingBoard({
                   )}
                 </Link>
                 <span className="font-display text-lg tracking-wide text-sky-400">
-                  {entry.totalPoints} pts
+                  {formatPoints(entry.totalPoints)} pts
                 </span>
               </li>
             );

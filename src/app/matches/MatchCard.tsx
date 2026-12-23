@@ -1,5 +1,6 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { toggleBoost } from "./actions";
 import PredictionForm from "./PredictionForm";
@@ -9,10 +10,11 @@ import LiveScore from "@/components/LiveScore";
 import LivePoints from "@/components/LivePoints";
 import SubmitButton from "@/components/SubmitButton";
 import SharePronoButton, { type ShareLeague } from "@/components/SharePronoButton";
+import FriendsPicks, { FriendsCount } from "@/components/FriendsPicks";
 import { TEAM_TIMEZONES, getTeamColors } from "@/lib/nhlTeams";
 import { getMagnusTeamColors } from "@/lib/magnusTeams";
 import { formatTime, isFinished, isLive, parisDateKey, type Game } from "@/lib/gameDates";
-import type { CardPrediction, League, Stakes, WinPoints } from "@/lib/matchDayTypes";
+import type { CardPrediction, FriendPick, League, Stakes, WinPoints } from "@/lib/matchDayTypes";
 import type { FormGame } from "@/lib/teamFormTypes";
 
 type FormByTeam = Record<string, FormGame[]>;
@@ -36,6 +38,17 @@ function formatLocalTime(iso: string, homeAbbrev: string): string | null {
   return format.format(new Date(iso));
 }
 
+const noopSubscribe = () => () => {};
+
+// Heure du match chez l'équipe qui reçoit. Calculée seulement sur le
+// téléphone : le serveur et le téléphone n'avaient pas toujours les mêmes
+// règles d'heure d'été, et l'heure changeait pendant le chargement.
+function LocalTime({ iso, homeAbbrev, parisTime }: { iso: string; homeAbbrev: string; parisTime: string }) {
+  const localTime = useSyncExternalStore(noopSubscribe, () => formatLocalTime(iso, homeAbbrev), () => null);
+  if (!localTime || localTime === parisTime) return null;
+  return <span className="text-neutral-500"> · {localTime} heure locale</span>;
+}
+
 // Un match est "bientôt" dans les 2h qui précèdent son coup d'envoi : point
 // pulsant façon tableau de bord sportif sur sa carte.
 function isStartingSoon(iso: string): boolean {
@@ -49,7 +62,7 @@ function MatchAccentBar({ game, league }: { game: Game; league: League }) {
   const getColors = league === "magnus" ? getMagnusTeamColors : getTeamColors;
   const home = getColors(game.homeTeam.abbrev);
   const away = getColors(game.awayTeam.abbrev);
-  return <div className="h-1.5 w-full" style={{ background: `linear-gradient(90deg, ${home.primary}, ${away.primary})` }} />;
+  return <div className="h-1 w-full opacity-80" style={{ background: `linear-gradient(90deg, ${home.primary}, ${away.primary})` }} />;
 }
 
 function VsBadge() {
@@ -105,7 +118,6 @@ function StatusChip({ game, league, dayKey }: { game: Game; league: League; dayK
   const time = formatTime(game.startTimeUTC);
   // Match de la nuit (après minuit), rangé avec la soirée de la veille.
   const night = parisDateKey(game.startTimeUTC) !== dayKey;
-  const localTime = league === "nhl" ? formatLocalTime(game.startTimeUTC, game.homeTeam.abbrev) : null;
   return (
     <>
       {isStartingSoon(game.startTimeUTC) && <Pulse />}
@@ -117,7 +129,7 @@ function StatusChip({ game, league, dayKey }: { game: Game; league: League; dayK
         {night && "Cette nuit · "}
         {time}
         {game.isProvisional && " ?"}
-        {localTime && localTime !== time && <span className="text-neutral-500"> · {localTime} heure locale</span>}
+        {league === "nhl" && <LocalTime iso={game.startTimeUTC} homeAbbrev={game.homeTeam.abbrev} parisTime={time} />}
       </span>
     </>
   );
@@ -185,7 +197,17 @@ function WinPointsPreview({ game, winPoints }: { game: Game; winPoints: WinPoint
   );
 }
 
-function ShareRow({ game, prediction, leagues }: { game: Game; prediction: CardPrediction; leagues: ShareLeague[] }) {
+function ShareRow({
+  game,
+  league,
+  prediction,
+  leagues,
+}: {
+  game: Game;
+  league: League;
+  prediction: CardPrediction;
+  leagues: ShareLeague[];
+}) {
   return (
     <div className="mt-3 flex justify-center">
       <SharePronoButton
@@ -195,6 +217,7 @@ function ShareRow({ game, prediction, leagues }: { game: Game; prediction: CardP
         startTime={game.startTimeUTC}
         homeScore={prediction.home_score}
         awayScore={prediction.away_score}
+        league={league}
         leagues={leagues}
       />
     </div>
@@ -210,6 +233,8 @@ export default function MatchCard({
   stakes,
   form,
   leagues,
+  friends,
+  friendCount,
   isPremium,
   hidePremiumUpsell,
 }: {
@@ -224,6 +249,9 @@ export default function MatchCard({
   form: FormByTeam;
   // Ligues du joueur, pour partager son prono dans leur chat.
   leagues: ShareLeague[];
+  // Pronos des potes (match commencé) ou leur nombre (match à venir).
+  friends: FriendPick[] | undefined;
+  friendCount: number | undefined;
   isPremium: boolean;
   hidePremiumUpsell: boolean;
 }) {
@@ -253,10 +281,13 @@ export default function MatchCard({
                 <>
                   <PredictionLine prediction={prediction} />
                   <ResultChip prediction={prediction} />
-                  <ShareRow game={game} prediction={prediction} leagues={leagues} />
+                  <ShareRow game={game} league={league} prediction={prediction} leagues={leagues} />
                 </>
               ) : (
                 <p className="text-center text-xs text-neutral-600">Pas de prono sur ce match</p>
+              )}
+              {friends && friends.length > 0 && (
+                <FriendsPicks gameId={game.id} picks={friends} live={false} initialHome={null} initialAway={null} />
               )}
             </div>
           </>
@@ -286,10 +317,19 @@ export default function MatchCard({
                       boosted={prediction.boosted}
                     />
                   )}
-                  <ShareRow game={game} prediction={prediction} leagues={leagues} />
+                  <ShareRow game={game} league={league} prediction={prediction} leagues={leagues} />
                 </>
               ) : (
                 <p className="text-center text-xs text-neutral-600">Pas de prono sur ce match</p>
+              )}
+              {friends && friends.length > 0 && (
+                <FriendsPicks
+                  gameId={game.id}
+                  picks={friends}
+                  live
+                  initialHome={game.scoreUnavailable ? null : (game.homeTeam.score ?? 0)}
+                  initialAway={game.scoreUnavailable ? null : (game.awayTeam.score ?? 0)}
+                />
               )}
             </div>
           </>
@@ -329,7 +369,8 @@ export default function MatchCard({
                 ) : hidePremiumUpsell ? null : (
                   <p className="mt-2 text-center text-[11px] text-neutral-600">🔒 Boost x2 réservé aux membres Premium</p>
                 ))}
-              {prediction && <ShareRow game={game} prediction={prediction} leagues={leagues} />}
+              {prediction && <ShareRow game={game} league={league} prediction={prediction} leagues={leagues} />}
+              {friendCount ? <FriendsCount count={friendCount} /> : null}
             </>
           ))}
       </div>
