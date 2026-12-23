@@ -1,6 +1,5 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
@@ -17,17 +16,19 @@ function generateInviteCode(): string {
   return code;
 }
 
-export async function createLeague(formData: FormData) {
-  const name = (formData.get("name") as string)?.trim().slice(0, LEAGUE_NAME_MAX);
-  if (!name) {
-    redirect(`/leagues?error=${encodeURIComponent("Le nom de la ligue est requis.")}`);
-  }
+// Les actions renvoient l'erreur au lieu de la lancer : en production, Next.js
+// masque le message d'une erreur lancée par une Server Action.
+const FAILED = "Une erreur est survenue, réessaie plus tard.";
+
+export async function createLeague(rawName: string): Promise<{ id?: string; error?: string }> {
+  const name = rawName.trim().slice(0, LEAGUE_NAME_MAX);
+  if (!name) return { error: "Donne-lui un nom." };
 
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  if (!user) return { error: "Reconnecte-toi pour créer une ligue." };
 
   let league: { id: string } | null = null;
   for (let attempt = 0; attempt < 5 && !league; attempt++) {
@@ -41,59 +42,50 @@ export async function createLeague(formData: FormData) {
     if (!error) {
       league = data;
     } else if (error.code !== "23505") {
-      redirect(`/leagues?error=${encodeURIComponent(error.message)}`);
+      // 23505 : code déjà pris, on en tire un autre.
+      console.error("Création de ligue :", error.message);
+      return { error: FAILED };
     }
   }
-
-  if (!league) {
-    redirect(
-      `/leagues?error=${encodeURIComponent("Impossible de générer un code unique, réessaie.")}`,
-    );
-  }
+  if (!league) return { error: FAILED };
 
   const { error: memberError } = await supabase
     .from("league_members")
     .insert({ league_id: league.id, user_id: user.id });
-
   if (memberError) {
-    redirect(`/leagues?error=${encodeURIComponent(memberError.message)}`);
+    console.error("Création de ligue (membre) :", memberError.message);
+    return { error: FAILED };
   }
 
   revalidatePath("/leagues");
-  redirect(`/leagues/${league.id}`);
+  return { id: league.id };
 }
 
-export async function joinLeague(formData: FormData) {
-  const code = (formData.get("code") as string) ?? "";
-
+export async function joinLeague(code: string): Promise<{ id?: string; error?: string }> {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  if (!user) return { error: "Reconnecte-toi pour rejoindre une ligue." };
 
   const result = await joinLeagueByCode(supabase, user.id, code);
-  if (!result.ok || result.alreadyMember) {
-    const message = result.ok ? "Tu es déjà membre de cette ligue." : result.error;
-    redirect(`/leagues?error=${encodeURIComponent(message)}`);
-  }
+  if (!result.ok) return { error: result.error };
+  if (result.alreadyMember) return { error: "Tu es déjà dans cette ligue." };
 
   revalidatePath("/leagues");
-  redirect(`/leagues/${result.leagueId}`);
+  return { id: result.leagueId };
 }
 
 // Suppression d'une ligue, réservée à son créateur : le chat, les membres
 // puis la ligue elle-même (pas de suppression en cascade garantie, même
 // ordre que la suppression de compte dans profil/actions.ts). Les autres
 // membres sont prévenus par une notification.
-export async function deleteLeague(formData: FormData) {
-  const leagueId = formData.get("leagueId") as string;
-
+export async function deleteLeague(leagueId: string): Promise<{ error?: string }> {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  if (!user) return { error: "Reconnecte-toi." };
 
   const admin = createAdminClient();
   const { data: league } = await admin
@@ -102,7 +94,7 @@ export async function deleteLeague(formData: FormData) {
     .eq("id", leagueId)
     .single();
   if (!league || league.owner_id !== user.id) {
-    throw new Error("Seul le créateur de la ligue peut la supprimer.");
+    return { error: "Seul le créateur de la ligue peut la supprimer." };
   }
 
   const { data: members } = await admin
@@ -114,7 +106,10 @@ export async function deleteLeague(formData: FormData) {
   await admin.from("league_messages").delete().eq("league_id", league.id);
   await admin.from("league_members").delete().eq("league_id", league.id);
   const { error } = await admin.from("leagues").delete().eq("id", league.id);
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("Suppression de ligue :", error.message);
+    return { error: FAILED };
+  }
 
   if (members && members.length > 0) {
     await admin.from("notifications").insert(
@@ -125,20 +120,21 @@ export async function deleteLeague(formData: FormData) {
     );
   }
 
-  revalidatePath("/leagues");
-  redirect("/leagues");
+  // Pas de revalidatePath : il redessinerait la page de la ligue, qui
+  // n'existe plus. Le téléphone passe à Mes ligues, toujours relue.
+  return {};
 }
 
-// Renommer une ligue, réservé à son créateur. Renvoie le nom enregistré.
-export async function renameLeague(leagueId: string, rawName: string): Promise<string> {
+// Renommer une ligue, réservé à son créateur.
+export async function renameLeague(leagueId: string, rawName: string): Promise<{ error?: string }> {
   const name = rawName.trim().slice(0, LEAGUE_NAME_MAX);
-  if (!name) throw new Error("Le nom de la ligue est requis.");
+  if (!name) return { error: "Donne-lui un nom." };
 
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) throw new Error("Non connecté.");
+  if (!user) return { error: "Reconnecte-toi." };
 
   const admin = createAdminClient();
   const { data: league } = await admin
@@ -147,13 +143,16 @@ export async function renameLeague(leagueId: string, rawName: string): Promise<s
     .eq("id", leagueId)
     .single();
   if (!league || league.owner_id !== user.id) {
-    throw new Error("Seul le créateur de la ligue peut la renommer.");
+    return { error: "Seul le créateur de la ligue peut la renommer." };
   }
 
   const { error } = await admin.from("leagues").update({ name }).eq("id", leagueId);
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("Renommer une ligue :", error.message);
+    return { error: FAILED };
+  }
 
   revalidatePath("/leagues");
   revalidatePath(`/leagues/${leagueId}`);
-  return name;
+  return {};
 }

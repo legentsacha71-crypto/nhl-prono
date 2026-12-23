@@ -10,6 +10,8 @@ export type TopPick = {
   userId: string;
   username: string;
   avatarUrl: string | null;
+  // Équipe préférée, qui colore le palet d'un joueur sans photo.
+  favorite: string | null;
   league: "nhl" | "magnus";
   homeAbbrev: string;
   awayAbbrev: string;
@@ -82,7 +84,7 @@ export async function getTopPicks(
   const [{ data: profiles }, results] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, username, avatar_url")
+      .select("id, username, avatar_url, favorite_team")
       .in("id", [...perPlayer.keys()]),
     Promise.all(
       gameIds.map((id) =>
@@ -104,6 +106,7 @@ export async function getTopPicks(
       userId: row.user_id,
       username: profile.username as string,
       avatarUrl: (profile.avatar_url as string | null) ?? null,
+      favorite: (profile.favorite_team as string | null) ?? null,
       league: isMagnusGameId(row.game_id) ? "magnus" : "nhl",
       homeAbbrev: result.homeAbbrev,
       awayAbbrev: result.awayAbbrev,

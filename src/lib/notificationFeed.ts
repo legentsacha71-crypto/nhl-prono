@@ -1,49 +1,14 @@
 import { formatDayLabel, parisDateKey } from "./gameDates";
 
-// Données de la page Notifications (src/app/notifications/page.tsx) : les
-// résultats des pronos, les matchs pronostiqués en cours et l'activité des
-// amis et des ligues. L'affichage est dans NotificationFeed.tsx.
+// La page Notifications (src/app/notifications/page.tsx) : ce que disent les
+// messages enregistrés en base, et les nuits de hockey.
 
-export type League = "nhl" | "magnus";
-
-export type ResultItem = {
-  gameId: number;
-  league: League;
-  homeAbbrev: string;
-  awayAbbrev: string;
-  // Score après 60 minutes, celui qu'on pronostique.
-  homeScore: number;
-  awayScore: number;
-  predictedHome: number;
-  predictedAway: number;
-  points: number;
-  isExactScore: boolean;
-  boosted: boolean;
-  isNew: boolean;
-};
-
-export type PendingStatus = "live" | "awaiting";
-
-export type PendingItem = {
-  gameId: number;
-  league: League;
-  homeAbbrev: string;
-  awayAbbrev: string;
-  predictedHome: number;
-  predictedAway: number;
-  startTime: string;
-  status: PendingStatus;
-  // Score en direct (live) ou final (awaiting) ; null s'il n'est pas connu.
-  homeScore: number | null;
-  awayScore: number | null;
-};
-
-export type ActivityKind = "friend-request" | "friend-accepted" | "league-join" | "other";
+export type ActivityKind = "friend-request" | "friend-accepted" | "league-join" | "overtaken" | "other";
 
 export type ActivityItem = {
   id: string;
   kind: ActivityKind;
-  // Pseudo du joueur en tête de message, mis en gras ; null si inconnu.
+  // Pseudo du joueur en tête de message ; null si inconnu.
   name: string | null;
   text: string;
   createdAt: string;
@@ -63,12 +28,8 @@ export function nightKey(iso: string | null): string {
   return iso ? parisDateKey(shiftToNight(iso)) : "unknown";
 }
 
-export function nightLabel(iso: string | null): string {
-  return iso ? formatDayLabel(shiftToNight(iso)) : "Date inconnue";
-}
-
 // Message créé par /api/grade-games : "MTL – TOR : tu as gagné 45 points…".
-// Ces notifications sont remplacées par les cartes de résultat ; on ne s'en
+// Ces notifications sont remplacées par les lignes de résultat ; on ne s'en
 // sert plus que pour savoir quels résultats sont nouveaux.
 const POINTS_MESSAGE = /^(\S+) – (\S+) : tu as gagné /;
 
@@ -81,7 +42,8 @@ export function matchupKey(homeAbbrev: string, awayAbbrev: string): string {
   return `${homeAbbrev}-${awayAbbrev}`;
 }
 
-// Messages créés par src/app/profil/actions.ts et src/app/leagues/actions.ts.
+// Messages créés par src/app/profil/actions.ts, src/lib/joinLeague.ts et
+// /api/grade-games (« 😤 Untel t'est passé devant dans « ligue ». »).
 const ACTIVITY_PATTERNS: {
   kind: ActivityKind;
   pattern: RegExp;
@@ -90,17 +52,22 @@ const ACTIVITY_PATTERNS: {
   {
     kind: "friend-request",
     pattern: /^(.+?) t'a envoyé une demande d'ami\.$/,
-    text: () => "t'a envoyé une demande d'ami",
+    text: () => "t’a demandé en ami",
   },
   {
     kind: "friend-accepted",
     pattern: /^(.+?) a accepté ta demande d'ami\.$/,
-    text: () => "a accepté ta demande d'ami",
+    text: () => "a accepté ta demande",
   },
   {
     kind: "league-join",
     pattern: /^(.+?) a rejoint ta ligue "(.+)"\.$/,
-    text: (match) => `a rejoint ta ligue « ${match[2]} »`,
+    text: (match) => `a rejoint ta ligue «\u00a0${match[2]}\u00a0»`,
+  },
+  {
+    kind: "overtaken",
+    pattern: /^\S+ (.+?) t'est passé devant dans (.+)\.$/,
+    text: (match) => `passe devant toi dans ${match[2]}`,
   },
 ];
 
@@ -124,7 +91,7 @@ export function toActivityItem(notification: {
 
 export function relativeTime(iso: string, now: Date): string {
   const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60000);
-  if (minutes < 1) return "à l'instant";
+  if (minutes < 1) return "à l’instant";
   if (minutes < 60) return `il y a ${minutes} min`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `il y a ${hours} h`;
@@ -134,16 +101,6 @@ export function relativeTime(iso: string, now: Date): string {
 
 function daysBetween(fromKey: string, toKey: string): number {
   return Math.round((Date.parse(toKey) - Date.parse(fromKey)) / 86400000);
-}
-
-// Titre d'une nuit relatif à maintenant : "Ce soir", "Hier soir" ou la date.
-export function nightTitle(iso: string | null, now: Date): string {
-  if (!iso) return "Plus ancien";
-  const days = daysBetween(nightKey(iso), nightKey(now.toISOString()));
-  if (days === 0) return "Ce soir";
-  if (days === 1) return "Hier soir";
-  const label = nightLabel(iso);
-  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export function nightAgeInDays(iso: string, now: Date): number {

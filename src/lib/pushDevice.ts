@@ -10,6 +10,12 @@ import { hasNativePlugin } from "@/lib/native";
 
 export type PushPlatform = "ios" | "android";
 
+// Où rallumer les notifications quand elles sont coupées dans le téléphone.
+export const PUSH_SETTINGS_PATH: Record<PushPlatform, string> = {
+  ios: "Réglages › La Nuit Hockey › Notifications",
+  android: "Paramètres › Applications › La Nuit Hockey › Notifications",
+};
+
 // Capacitor.getPlatform() est typé `string` côté SDK (pas de littéral).
 export function pushPlatform(): PushPlatform | null {
   if (!hasNativePlugin("PushNotifications")) return null;

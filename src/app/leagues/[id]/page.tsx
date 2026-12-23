@@ -1,27 +1,30 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
+import { MessageCircle, Plus } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
 import { getCurrentUser } from "@/utils/supabase/user";
-import {
-  getLeagueCompetitionRankings,
-  getLeagueWeekRankings,
-  mainCompetition,
-  type Competition,
-} from "@/lib/ranking";
-import { formatWeekRange, parisWeekBounds } from "@/lib/rankingWeek";
-import { loadMessages } from "@/lib/leagueChat";
-import TopBar from "@/components/TopBar";
+import BackLink from "@/components/BackLink";
+import { RowsGhost } from "@/components/Ghosts";
+import PendingLink from "@/components/PendingLink";
+import Screen from "@/components/Screen";
+import UnreadDot from "@/components/UnreadDot";
+import LeagueBestPicks from "@/components/leagues/BestPicks";
+import CodeBox from "@/components/leagues/CodeBox";
+import InviteButton from "@/components/leagues/Invite";
+import LeagueSettings from "@/components/leagues/LeagueSettings";
+import LeagueStage, { freeSpot, SPOT } from "@/components/leagues/LeagueStage";
+import Race from "@/components/ranking/Race";
+import { readChoice } from "@/lib/competitionChoice.server";
+import { fitText } from "@/lib/fitText";
+import { isPlayerId } from "@/lib/friends";
+import { lastMessagesByLeague } from "@/lib/leagueChat";
+import { sinceLabel } from "@/lib/myLeagues";
+import { loadLeaguePoints } from "@/lib/ranking";
 import { getUnreadCount } from "@/lib/unreadCount";
-import RankingBoard from "@/components/RankingBoard";
-import StandingsViews from "@/components/StandingsViews";
-import LeagueSwitch from "@/components/LeagueSwitch";
-import InviteButton from "@/components/InviteButton";
-import LeagueTabs from "@/components/LeagueTabs";
-import DeleteLeagueButton from "@/components/DeleteLeagueButton";
-import LeagueName from "@/components/LeagueName";
 
-export default async function LeagueDetailPage({
+// Une ligue : la course entre ses membres. Tout le monde y part de 0 le jour
+// de sa création.
+export default async function LeaguePage({
   params,
   searchParams,
 }: {
@@ -29,144 +32,109 @@ export default async function LeagueDetailPage({
   searchParams: Promise<{ tab?: string }>;
 }) {
   void getUnreadCount();
-  const [{ id }, { tab }] = await Promise.all([params, searchParams]);
-  const supabase = await createClient();
-  const user = await getCurrentUser();
-
-  if (!user) redirect("/login");
-
-  // La ligue, ses membres et son chat ne dépendent que de l'id : en
-  // parallèle. Le chat n'est lisible que par les membres (vérifié après).
-  const [{ data: league }, { data: members }, messages] = await Promise.all([
-    supabase.from("leagues").select("id, name, code, owner_id, created_at").eq("id", id).single(),
-    supabase.from("league_members").select("user_id").eq("league_id", id),
-    loadMessages(supabase, id),
+  const [{ id }, { tab }, supabase, user, choice] = await Promise.all([
+    params,
+    searchParams,
+    createClient(),
+    getCurrentUser(),
+    readChoice(),
   ]);
+  if (!user) redirect("/login");
+  // Ancienne adresse du chat, encore utilisée par les notifications.
+  if (tab === "chat") redirect(`/leagues/${id}/chat`);
+  if (!isPlayerId(id)) notFound();
 
+  const [{ data: league }, { data: members }, lastMessages] = await Promise.all([
+    supabase.from("leagues").select("id, name, code, owner_id, created_at").eq("id", id).maybeSingle(),
+    supabase.from("league_members").select("user_id").eq("league_id", id),
+    lastMessagesByLeague(supabase, [id], user.id),
+  ]);
   const memberIds = (members ?? []).map((m) => m.user_id as string);
   if (!league || !memberIds.includes(user.id)) notFound();
 
-  const now = new Date();
-  // Dans une ligue, tout le monde part de 0 le jour de sa création.
   const since = new Date(league.created_at);
-  const [rankings, weekRankings] = await Promise.all([
-    getLeagueCompetitionRankings(supabase, memberIds, since),
-    getLeagueWeekRankings(supabase, memberIds, since, now),
-  ]);
-  const sinceLabel = new Intl.DateTimeFormat("fr-FR", {
-    day: "numeric",
-    month: "long",
-    timeZone: "Europe/Paris",
-  }).format(since);
-  const lastOtherMessageAt =
-    [...messages].reverse().find((m) => m.userId !== user.id)?.createdAt ?? null;
-  const alone = memberIds.length === 1;
-  const weekLabel = formatWeekRange(parisWeekBounds(now));
+  const players = await loadLeaguePoints(supabase, memberIds, since);
+  const me = players.find((p) => p.id === user.id);
+  const alone = players.length < 2;
+  const settings = league.owner_id === user.id && (
+    <LeagueSettings id={league.id} name={league.name} others={memberIds.length - 1} />
+  );
+  const title = (
+    <h1
+      className="font-poster line-clamp-tight min-w-0 flex-1 leading-[1.18] [overflow-wrap:anywhere]"
+      // Deux lignes au plus, à côté des boutons.
+      style={fitText(league.name, alone ? 480 : 290, 24)}
+    >
+      {league.name}
+    </h1>
+  );
 
-  // Classement d'une compétition : depuis la création / cette semaine, et
-  // à part les membres qui n'y parient pas (pas classés derniers à 0).
-  const competitionRanking = (competition: Competition) => {
-    const label = competition === "nhl" ? "NHL" : "Ligue Magnus";
-    const { ranking, notPlaying } = rankings[competition];
+  if (alone) {
     return (
-      <div className="space-y-4">
-        <StandingsViews
-          views={[
-            {
-              key: "general",
-              label: "Depuis la création",
-              content: (
-                <div className="space-y-4">
-                  <p className="text-center text-xs text-neutral-500">
-                    Points {label} des matchs joués depuis le {sinceLabel}, jour de création de la ligue
-                  </p>
-                  <RankingBoard
-                    ranking={ranking}
-                    currentUserId={user.id}
-                    emptyMessage={`Personne ne joue en ${label} dans cette ligue pour l'instant.`}
-                  />
-                </div>
-              ),
-            },
-            {
-              key: "semaine",
-              label: "Cette semaine",
-              content: (
-                <div className="space-y-4">
-                  <p className="text-center text-xs text-neutral-500">
-                    Points {label} des matchs du {weekLabel}
-                  </p>
-                  <RankingBoard
-                    ranking={weekRankings[competition]}
-                    currentUserId={user.id}
-                    emptyMessage={`Personne n'a encore marqué de points en ${label} cette semaine.`}
-                  />
-                </div>
-              ),
-            },
-          ]}
-        />
-        {notPlaying.length > 0 && (
-          <p className="px-1 text-center text-xs text-neutral-500">
-            Ne parie{notPlaying.length > 1 ? "nt" : ""} pas en {label} :{" "}
-            {notPlaying.map((entry) => (entry.userId === user.id ? "toi" : entry.username)).join(", ")}
+      <Screen>
+        <div className="relative z-[1] flex min-h-14 items-center pl-0.5 pr-4">
+          <BackLink href="/leagues" label="Mes ligues" />
+          {title}
+        </div>
+        <LeagueStage me={me ?? { name: "?", avatarUrl: null, favorite: null }}>
+          {([1, 2] as const).map((step) => {
+            const spot = freeSpot(step);
+            return (
+              <span key={step} className={spot.className} style={spot.style}>
+                <InviteButton name={league.name} code={league.code} label="Inviter un pote" className="grid h-full w-full place-items-center">
+                  <span className={SPOT}>
+                    <Plus size={26} strokeWidth={2.6} aria-hidden="true" />
+                  </span>
+                </InviteButton>
+              </span>
+            );
+          })}
+        </LeagueStage>
+        <div className="px-4 pb-5 pt-[22px] text-center">
+          <h2 className="font-poster text-[25px] leading-[31px]">Ta ligue est prête</h2>
+          <p className="mx-1.5 mb-6 mt-2 text-[17px] leading-[23px] text-soft">
+            Envoie le lien à tes potes. Un appui et ils y sont.
           </p>
-        )}
-      </div>
+          <InviteButton name={league.name} code={league.code} className="btn-main tap">
+            Inviter mes potes
+          </InviteButton>
+        </div>
+        <CodeBox code={league.code} />
+        {settings}
+      </Screen>
     );
-  };
+  }
 
   return (
-    <div className="min-h-screen p-6 pt-28 pb-24">
-      <TopBar />
-      <div className="mx-auto w-full max-w-md space-y-4">
-        <div className="relative overflow-hidden rounded-2xl border border-sky-900/40 bg-gradient-to-br from-sky-600/20 via-neutral-900 to-neutral-950 p-5 shadow-xl shadow-black/30">
-          <Link
-            href="/leagues"
-            className="inline-flex items-center gap-0.5 text-xs font-medium text-sky-400 transition-opacity active:opacity-70"
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-            Mes ligues
-          </Link>
-          <div className="mt-2">
-            <LeagueName leagueId={league.id} name={league.name} canEdit={league.owner_id === user.id} />
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-3">
-            <p className="text-sm text-neutral-400">
-              {memberIds.length} joueur{memberIds.length > 1 ? "s" : ""} · code{" "}
-              <span className="font-mono tracking-wider text-neutral-200">{league.code}</span>
-            </p>
-            <InviteButton name={league.name} code={league.code} />
-          </div>
-        </div>
-
-        <LeagueTabs
-          initialTab={tab === "chat" ? "chat" : "classement"}
-          leagueId={league.id}
-          currentUserId={user.id}
-          initialMessages={messages}
-          lastOtherMessageAt={lastOtherMessageAt}
-          ranking={
-            <div className="space-y-4">
-              {alone && (
-                <p className="rounded-xl border border-dashed border-sky-800/60 bg-sky-950/30 p-3 text-center text-sm text-sky-200">
-                  Tu es seul dans cette ligue pour l&apos;instant. Appuie sur Inviter pour défier tes amis.
-                </p>
-              )}
-              <LeagueSwitch
-                defaultLeague={mainCompetition(rankings, user.id)}
-                nhlContent={competitionRanking("nhl")}
-                magnusContent={competitionRanking("magnus")}
-              />
-              {league.owner_id === user.id && (
-                <div className="pt-4">
-                  <DeleteLeagueButton leagueId={league.id} leagueName={league.name} memberCount={memberIds.length} />
-                </div>
-              )}
-            </div>
-          }
-        />
+    <Screen>
+      <div className="relative z-[1] flex min-h-14 items-center pl-0.5 pr-2">
+        <BackLink href="/leagues" label="Mes ligues" />
+        {title}
+        <PendingLink
+          href={`/leagues/${league.id}/chat`}
+          aria-label="Chat de la ligue"
+          className="relative grid h-11 w-11 flex-none place-items-center"
+        >
+          <MessageCircle size={24} strokeWidth={2.2} aria-hidden="true" />
+          <UnreadDot
+            leagueId={league.id}
+            lastAt={lastMessages.get(league.id)?.createdAt ?? null}
+            className="absolute right-[7px] top-[7px]"
+          />
+        </PendingLink>
+        <InviteButton name={league.name} code={league.code} className="btn-soft tap ml-1 !min-h-11 flex-none !rounded-[15px] !px-[15px] !text-[15px]">
+          Inviter
+        </InviteButton>
       </div>
-    </div>
+      <Race players={players} me={user.id} choice={choice} since={sinceLabel(league.created_at)} />
+      <Suspense fallback={<RowsGhost rows={2} />}>
+        <LeagueBestPicks supabase={supabase} players={players} since={since} me={user.id} />
+      </Suspense>
+      <section>
+        <h2 className="font-title mx-4 mb-2.5 mt-[26px] text-lg leading-6">Fais venir un pote</h2>
+        <CodeBox code={league.code} />
+      </section>
+      {settings}
+    </Screen>
   );
 }

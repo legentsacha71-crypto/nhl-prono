@@ -18,7 +18,18 @@ const nextConfig: NextConfig = {
         source: "/.well-known/apple-app-site-association",
         headers: [{ key: "Content-Type", value: "application/json" }],
       },
+      // Lettres et chiffres en relief : gardés un an par le téléphone. Une
+      // image modifiée doit donc changer de nom.
+      {
+        source: "/3d/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
     ];
+  },
+  // L'image d'un partage de pronos lit les logos et chiffres en relief sur le
+  // disque : ils doivent partir avec elle chez l'hébergeur.
+  outputFileTracingIncludes: {
+    "/partage/**": ["./public/3d/*.webp"],
   },
   images: {
     remotePatterns: supabaseHost

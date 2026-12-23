@@ -38,6 +38,9 @@ export type MagnusGame = {
   // Vrai pour un match commencé que la ligue n'a pas passé "en cours" : son
   // score affiché par l'API reste un 0-0 de remplissage, à ne pas montrer.
   scoreUnavailable?: boolean;
+  // Match terminé en prolongation ou aux tirs au but : le score final compte
+  // alors le but décisif, pas les 60 minutes des pronostics.
+  endedIn?: "OT" | "SO";
 };
 
 // La ligue ne passe pas tous ses matchs "en cours" (etat "E") : le
@@ -80,11 +83,14 @@ function toGame(m: AssignedMagnusApiMatch): MagnusGame {
     gameState = "OFF";
   }
 
+  const endedIn = m.victoire_par === "PRL" ? "OT" : m.victoire_par === "TAB" ? "SO" : null;
+
   return {
     id: m.id,
     startTimeUTC,
     gameState,
     scoreUnavailable,
+    ...(gameState === "OFF" && endedIn ? { endedIn } : {}),
     awayTeam: {
       abbrev: awayAbbrev,
       name: getMagnusDisplayName(

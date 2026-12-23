@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Send } from "lucide-react";
+import { Check, Share2 } from "lucide-react";
 import { createShareLink } from "@/app/partage/actions";
 import { fetchShareImage, shareImageLink } from "@/lib/share";
 
@@ -10,10 +10,12 @@ import { fetchShareImage, shareImageLink } from "@/lib/share";
 // téléphone. L'image est préparée dès que le bouton apparaît à l'écran :
 // Safari n'accepte de partager un fichier que juste après le toucher.
 export default function ShareDayButton({
+  label,
   text,
   league,
   games,
 }: {
+  label: string;
   text: string;
   league: "nhl" | "magnus";
   games: { id: number; home: string; away: string }[];
@@ -61,10 +63,16 @@ export default function ShareDayButton({
       ref={ref}
       type="button"
       onClick={share}
-      className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-800/60 bg-sky-950/40 py-3 text-sm font-semibold text-sky-200 transition-transform active:scale-[0.98]"
+      className="btn-soft tap w-full"
     >
-      {copied ? <Check size={16} aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
-      {copied ? "Message copié !" : "Envoyer mes pronos à mes potes"}
+      <span className="flex items-center gap-2">
+        {copied ? (
+          <Check size={18} strokeWidth={2.6} aria-hidden="true" />
+        ) : (
+          <Share2 size={18} strokeWidth={2.3} aria-hidden="true" />
+        )}
+        {copied ? "Message copié" : label}
+      </span>
     </button>
   );
 }

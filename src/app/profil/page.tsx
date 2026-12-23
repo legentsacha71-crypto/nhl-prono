@@ -1,397 +1,200 @@
-import Image from "next/image";
+import { Suspense } from "react";
+import { redirect } from "next/navigation";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/utils/supabase/server";
 import { getCurrentUser } from "@/utils/supabase/user";
-import { getRanking } from "@/lib/ranking";
-import { getGameResult } from "@/lib/gameResults";
-import { isMagnusGameId } from "@/lib/competition";
-import { getTeamName } from "@/lib/nhlTeams";
-import { STANLEY_CUP_CANDIDATES } from "@/lib/nhlStanleyCup";
-import { TOP_SCORER_CANDIDATES } from "@/lib/nhlScorers";
-import { getRingForPoints, getNextRingTier } from "@/lib/profileRings";
-import RingInfoBadge from "@/components/RingInfoBadge";
-import {
-  updateFavoriteTeam,
-  submitStanleyCupPick,
-  uploadAvatar,
-  submitTopScorerPick,
-  deleteAccount,
-} from "./actions";
-import TopBar from "@/components/TopBar";
-import { getUnreadCount } from "@/lib/unreadCount";
-import FavoriteTeamPicker from "@/components/FavoriteTeamPicker";
-import FavoritePick, { type FavoriteOption } from "@/components/FavoritePick";
-import { Lock } from "lucide-react";
 import DeleteAccountForm from "@/components/DeleteAccountForm";
-import AvatarUploadForm from "@/components/AvatarUploadForm";
-import ProfileTabs from "@/components/ProfileTabs";
-import ProfileStatsPanel from "@/components/ProfileStatsPanel";
-import ProfileSection from "@/components/ProfileSection";
-import RecentPredictions, {
-  latestPlayed,
-  toRecentPrediction,
-} from "@/components/RecentPredictions";
+import { RowsGhost } from "@/components/Ghosts";
+import Legal from "@/components/Legal";
+import PendingLink from "@/components/PendingLink";
+import Screen, { SectionTitle } from "@/components/Screen";
+import PlayedPicks from "@/components/players/PlayedPicks";
+import NextRing from "@/components/profile/NextRing";
+import Nights from "@/components/profile/Nights";
+import ProfileHero from "@/components/profile/ProfileHero";
+import SeasonBets from "@/components/profile/SeasonBets";
 import { formatPoints } from "@/lib/formatPoints";
+import { plural } from "@/lib/matchView";
+import { loadPlayedPicks } from "@/lib/playedPicks";
+import { ordinal, placePlayers } from "@/lib/playerPoints";
+import { loadMyRecord, type MyRecord, type Tally } from "@/lib/profile";
+import { loadPlayerPoints } from "@/lib/ranking";
+import { loadSeasonBets } from "@/lib/seasonBets";
+import { getUnreadCount } from "@/lib/unreadCount";
+import { deleteAccount } from "./actions";
 
-function formatLockCountdown(lockAt: string): string {
-  const diffMs = new Date(lockAt).getTime() - Date.now();
-  const days = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
-  const dateLabel = new Date(lockAt).toLocaleDateString("fr-FR", {
-    day: "numeric",
-    month: "long",
-    timeZone: "Europe/Paris",
-  });
-  return `Modifiable jusqu'au ${dateLabel} (J-${days})`;
-}
-
-export default async function ProfilPage() {
+// Mon profil : mon total sous la lumière de mon équipe, mes chiffres, le
+// prochain anneau, mes nuits, mes derniers pronos et mes paris de la saison.
+export default async function ProfilePage() {
   void getUnreadCount();
-  const supabase = await createClient();
-  const user = await getCurrentUser();
+  const [supabase, user] = await Promise.all([createClient(), getCurrentUser()]);
+  if (!user) redirect("/login");
 
-  if (!user) {
-    return (
-      <div className="min-h-screen p-6 pt-28 pb-24">
-        <TopBar />
-        <p className="text-center text-neutral-400">
-          Connecte-toi pour voir ton profil.
-        </p>
-      </div>
-    );
-  }
-
-  // Toutes ces requêtes ne dépendent que de l'utilisateur (ou de rien du
-  // tout), pas les unes des autres : on les lance toutes en parallèle
-  // plutôt qu'en série pour réduire le temps de chargement de la page.
-  const [
-    { data: profile },
-    { data: predictions },
-    ranking,
-    [
-      { data: season },
-      { data: myPick },
-      { data: topScorerSeason },
-      { data: myTopScorerPick },
-    ],
-  ] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("username, favorite_team, avatar_url")
-      .eq("id", user.id)
-      .single(),
-    supabase
-      .from("predictions")
-      .select(
-        "game_id, away_score, home_score, points, base_points, bonus_points, is_exact_score, boosted, game_start_time, updated_at",
-      )
-      .eq("user_id", user.id)
-      .order("updated_at", { ascending: false }),
-    getRanking(supabase),
-    Promise.all([
-      supabase
-        .from("stanley_cup_season")
-        .select("lock_at, winner_team")
-        .eq("id", 1)
-        .single(),
-      supabase
-        .from("stanley_cup_picks")
-        .select("team_abbrev, points")
-        .eq("user_id", user.id)
-        .maybeSingle(),
-      supabase
-        .from("top_scorer_season")
-        .select("lock_at, winner_player")
-        .eq("id", 1)
-        .single(),
-      supabase
-        .from("top_scorer_picks")
-        .select("player_name, points")
-        .eq("user_id", user.id)
-        .maybeSingle(),
-    ]),
+  const now = new Date();
+  const [{ players }, record, bets] = await Promise.all([
+    loadPlayerPoints(supabase),
+    loadMyRecord(supabase, user.id, now),
+    loadSeasonBets(supabase, user.id, now),
   ]);
-
-  const username = profile?.username ?? user.email ?? "Joueur";
-  const favoriteTeam = profile?.favorite_team as string | null | undefined;
-  const avatarUrl = profile?.avatar_url as string | null | undefined;
-
-  const all = predictions ?? [];
-  const graded = all.filter((p) => p.points !== null);
-  const exactScoreCount = graded.filter((p) => p.is_exact_score).length;
-
-  const rank = ranking.findIndex((entry) => entry.userId === user.id) + 1;
-  const combinedPoints =
-    ranking.find((entry) => entry.userId === user.id)?.totalPoints ?? 0;
-  const ring = getRingForPoints(combinedPoints);
-  const nextRingTier = getNextRingTier(combinedPoints);
-
-  const correctCount = graded.filter((p) => (p.points ?? 0) > 0).length;
-
-  // Ventilation par compétition pour la bascule NHL / Ligue Magnus de
-  // l'onglet Stats — dérivée du seul game_id, voir isMagnusGameId.
-  const nhlAll = all.filter((p) => !isMagnusGameId(p.game_id));
-  const nhlGraded = nhlAll.filter((p) => p.points !== null);
-  const magnusAll = all.filter((p) => isMagnusGameId(p.game_id));
-  const magnusGraded = magnusAll.filter((p) => p.points !== null);
-
-  const initialStats = {
-    points: combinedPoints,
-    rank,
-    totalRanked: ranking.length,
-    pronosCount: all.length,
-    gradedCount: graded.length,
-    correctCount,
-    exactCount: exactScoreCount,
-    nhl: {
-      points: nhlGraded.reduce((sum, p) => sum + (p.points ?? 0), 0),
-      pronosCount: nhlAll.length,
-      gradedCount: nhlGraded.length,
-      correctCount: nhlGraded.filter((p) => (p.points ?? 0) > 0).length,
-      exactCount: nhlGraded.filter((p) => p.is_exact_score).length,
-    },
-    magnus: {
-      points: magnusGraded.reduce((sum, p) => sum + (p.points ?? 0), 0),
-      pronosCount: magnusAll.length,
-      gradedCount: magnusGraded.length,
-      correctCount: magnusGraded.filter((p) => (p.points ?? 0) > 0).length,
-      exactCount: magnusGraded.filter((p) => p.is_exact_score).length,
-    },
-  };
-
-  const isLocked = !season || new Date(season.lock_at) <= new Date();
-
-  const isTopScorerLocked =
-    !topScorerSeason || new Date(topScorerSeason.lock_at) <= new Date();
-
-  const stanleyCupOptions: FavoriteOption[] = STANLEY_CUP_CANDIDATES.map(
-    (c) => ({
-      id: c.abbrev,
-      label: getTeamName(c.abbrev),
-      points: c.points,
-      probability: c.probability,
-      teamAbbrev: c.abbrev,
-    }),
-  );
-  const topScorerOptions: FavoriteOption[] = TOP_SCORER_CANDIDATES.map(
-    (c) => ({
-      id: c.name,
-      label: c.name,
-      points: c.points,
-      probability: c.probability,
-    }),
-  );
-
-  const lockEntries: { label: string; lockAt: string }[] = [];
-  if (season && !season.winner_team && !isLocked) {
-    lockEntries.push({ label: "Coupe Stanley", lockAt: season.lock_at });
-  }
-  if (topScorerSeason && !topScorerSeason.winner_player && !isTopScorerLocked) {
-    lockEntries.push({
-      label: "Meilleur buteur",
-      lockAt: topScorerSeason.lock_at,
-    });
-  }
-  const lockGroups = new Map<string, string[]>();
-  for (const entry of lockEntries) {
-    const labels = lockGroups.get(entry.lockAt) ?? [];
-    labels.push(entry.label);
-    lockGroups.set(entry.lockAt, labels);
-  }
-
-  const recent = latestPlayed(graded, 8);
-  const pendingCount = all.length - graded.length;
-  const recentItems = await Promise.all(
-    recent.map(async (p) => {
-      try {
-        return toRecentPrediction(
-          p,
-          // Pronostics déjà notés : matchs terminés, score lisible en cache.
-          await getGameResult(p.game_id, { settled: true }),
-        );
-      } catch {
-        return toRecentPrediction(p, null);
-      }
-    }),
-  );
+  const me = placePlayers(players, "total", "tout").find((p) => p.player.id === user.id);
+  // Compte créé avec Apple / Google sans pseudo encore choisi.
+  if (!me) redirect("/choisir-pseudo");
+  const { player, points, rank } = me;
 
   return (
-    <div className="min-h-screen p-6 pt-28 pb-24">
-      <TopBar />
-      <div className="mx-auto w-full max-w-md space-y-6">
-        <div className="relative rounded-3xl">
-          {/* Illustration décorative en fond, pour casser le vide visuel du
-              haut de la page profil. Elle s'estompe en dégradé jusqu'à la
-              couleur de fond exacte du site, pile après le sélecteur
-              d'équipe favorite : le reste de la page reste sur le fond uni
-              habituel.
-              L'overflow-hidden (nécessaire pour arrondir les coins de
-              l'image) est isolé sur ce calque de fond plutôt que posé sur
-              le conteneur entier : sinon il rognait aussi le menu déroulant
-              du sélecteur d'équipe favorite, qui doit pouvoir déborder
-              au-delà de cette carte quand il s'ouvre. */}
-          <div className="absolute inset-0 overflow-hidden rounded-3xl">
-            <Image
-              src="/images/profile-hero.jpg"
-              alt=""
-              fill
-              sizes="(min-width: 448px) 448px, 100vw"
-              className="object-cover opacity-30"
-            />
-            <div className="absolute inset-0 bg-gradient-to-b from-neutral-950/35 via-neutral-950/80 to-neutral-950" />
-          </div>
+    <Screen>
+      <ProfileHero
+        name={player.name}
+        avatarUrl={player.avatarUrl}
+        favorite={player.favorite}
+        points={points}
+        place={
+          points > 0 ? `${ordinal(rank)} sur ${formatPoints(players.length)} joueurs` : "Pas encore au classement"
+        }
+      />
 
-          <div className="relative flex flex-col items-center gap-3 px-6 py-7">
-            <h1 className="text-2xl font-bold text-sky-400">{username}</h1>
-
-            <div className="relative h-28 w-28">
-              <div className="absolute inset-0 flex items-center justify-center">
-                {avatarUrl ? (
-                  <Image
-                    src={avatarUrl}
-                    alt={username}
-                    width={96}
-                    height={96}
-                    loading="eager"
-                    className="h-24 w-24 rounded-full border border-neutral-700 object-cover shadow-lg shadow-black/30 transition-transform duration-200 hover:scale-105"
-                  />
-                ) : (
-                  <div className="flex h-24 w-24 items-center justify-center rounded-full border border-neutral-700 bg-gradient-to-br from-neutral-800 to-neutral-900 text-3xl font-bold text-neutral-400 shadow-lg shadow-black/30 transition-transform duration-200 hover:scale-105">
-                    {username.slice(0, 1).toUpperCase()}
-                  </div>
-                )}
-              </div>
-              <Image
-                src={ring.image}
-                alt={`Palier ${ring.label}`}
-                width={112}
-                height={112}
-                loading="eager"
-                className="pointer-events-none absolute inset-0 z-10 h-28 w-28 object-contain"
-              />
-              <div className="absolute right-0 bottom-0 z-20">
-                <AvatarUploadForm uploadAvatar={uploadAvatar} />
-              </div>
-            </div>
-
-            <p className="flex items-center gap-1.5 text-xs font-medium text-neutral-400">
-              <span className="rounded-full bg-neutral-900/80 px-2 py-0.5 text-neutral-300">
-                {ring.label}
-              </span>
-              <RingInfoBadge />
-              {nextRingTier && (
-                <span className="text-neutral-600">
-                  encore {formatPoints(nextRingTier.threshold - combinedPoints)} pts pour{" "}
-                  {nextRingTier.label}
-                </span>
-              )}
-            </p>
-
-            <FavoriteTeamPicker
-              favoriteTeam={favoriteTeam}
-              updateFavoriteTeam={updateFavoriteTeam}
-            />
-          </div>
-        </div>
-
-        <ProfileTabs
-          general={
-            <div className="space-y-4">
-              <ProfileSection title="🏒 Pronos récents">
-                {pendingCount > 0 && (
-                  <p className="mb-2 text-xs text-neutral-500">
-                    {pendingCount} prono{pendingCount > 1 ? "s" : ""} en
-                    attente (matchs à venir).
-                  </p>
-                )}
-                {recent.length === 0 ? (
-                  <p className="py-3 text-center text-sm text-neutral-500">
-                    Aucun prono joué pour le moment.
-                  </p>
-                ) : (
-                  <RecentPredictions items={recentItems} />
-                )}
-              </ProfileSection>
-
-              <ProfileSection title="⭐ Mes favoris">
-                {lockGroups.size > 0 && (
-                  <div className="mb-3 space-y-1">
-                    {[...lockGroups.entries()].map(([lockAt, labels]) => (
-                      <p
-                        key={lockAt}
-                        className="flex items-center gap-1.5 text-xs text-neutral-400"
-                      >
-                        <Lock size={12} className="shrink-0" aria-hidden="true" />
-                        {lockGroups.size > 1 ? `${labels.join(" & ")} : ` : ""}
-                        {formatLockCountdown(lockAt)}
-                      </p>
-                    ))}
-                    <p className="text-xs text-neutral-500">
-                      Plus ton choix est outsider, plus il rapporte de points
-                      en fin de saison.
-                    </p>
-                  </div>
-                )}
-                <div className="space-y-3">
-                  {!season ? (
-                    <p className="rounded-xl bg-neutral-950/40 p-3 text-sm text-neutral-500">
-                      Coupe Stanley : pas encore configurée pour cette saison.
-                    </p>
-                  ) : (
-                    <FavoritePick
-                      kind="team"
-                      title="Vainqueur de la coupe Stanley"
-                      options={stanleyCupOptions}
-                      pickId={myPick?.team_abbrev ?? null}
-                      mode={
-                        season.winner_team
-                          ? "resolved"
-                          : isLocked
-                            ? "locked"
-                            : "open"
-                      }
-                      submitPick={submitStanleyCupPick}
-                      earned={myPick?.points ?? 0}
-                      winnerLabel={
-                        season.winner_team
-                          ? getTeamName(season.winner_team)
-                          : undefined
-                      }
-                    />
-                  )}
-
-                  {!topScorerSeason ? (
-                    <p className="rounded-xl bg-neutral-950/40 p-3 text-sm text-neutral-500">
-                      Meilleur buteur : pas encore configuré pour cette saison.
-                    </p>
-                  ) : (
-                    <FavoritePick
-                      kind="player"
-                      title="Meilleur buteur de la saison"
-                      options={topScorerOptions}
-                      pickId={myTopScorerPick?.player_name ?? null}
-                      mode={
-                        topScorerSeason.winner_player
-                          ? "resolved"
-                          : isTopScorerLocked
-                            ? "locked"
-                            : "open"
-                      }
-                      submitPick={submitTopScorerPick}
-                      earned={myTopScorerPick?.points ?? 0}
-                      winnerLabel={topScorerSeason.winner_player ?? undefined}
-                    />
-                  )}
-                </div>
-              </ProfileSection>
-
-              <div className="pt-1 text-center">
-                <DeleteAccountForm deleteAccount={deleteAccount} />
-              </div>
-            </div>
-          }
-          stats={<ProfileStatsPanel initial={initialStats} />}
+      <section aria-label="Mes pronos" className="grid grid-cols-3 gap-3.5 px-4 pt-2.5">
+        <Figure
+          value={formatPoints(record.all.played)}
+          label="Pronos joués"
+          note={record.all.upcoming > 0 ? `${record.all.upcoming} à venir` : "aucun à venir"}
         />
-      </div>
+        <Figure
+          value={formatPoints(record.all.good)}
+          label={record.all.good > 1 ? "Bons pronos" : "Bon prono"}
+          note={record.all.played > 0 ? `${percent(record.all.good, record.all)} de réussite` : undefined}
+        />
+        <Figure
+          value={formatPoints(record.all.exact)}
+          label={record.all.exact > 1 ? "Scores exacts" : "Score exact"}
+          note={record.all.played > 0 ? `${percent(record.all.exact, record.all)} des pronos` : undefined}
+          gold={record.all.exact > 0}
+        />
+      </section>
 
-    </div>
+      <SectionTitle>Prochain anneau</SectionTitle>
+      <NextRing points={points} />
+
+      {record.nights.length > 0 && (
+        <>
+          <SectionTitle>Mes 30 dernières nuits</SectionTitle>
+          <Nights nights={record.nights} />
+        </>
+      )}
+
+      <SectionTitle>Mes derniers pronos</SectionTitle>
+      {record.all.played > 0 ? (
+        <Suspense fallback={<RowsGhost rows={5} />}>
+          <LastPicks supabase={supabase} userId={user.id} now={now} />
+        </Suspense>
+      ) : (
+        <div className="px-4">
+          <p className="mb-4 text-[17px] leading-[23px] text-soft">
+            {record.all.upcoming > 0
+              ? `Tu as ${plural(record.all.upcoming, "prono")} à venir. Reviens ici après les matchs.`
+              : "Ils s’afficheront ici dès la fin des matchs."}
+          </p>
+          <PendingLink href="/matches" className="btn-main tap">
+            {record.all.upcoming > 0 ? "Voir les matchs" : "Faire mon premier prono"}
+          </PendingLink>
+        </div>
+      )}
+
+      {/* Inscrit une fois la saison commencée : rien à montrer. */}
+      {bets.some((bet) => bet.pick || bet.state === "open") && (
+        <>
+          <SectionTitle>Mes paris de la saison</SectionTitle>
+          <SeasonBets bets={bets} />
+        </>
+      )}
+
+      {record.all.played > 0 && (
+        <>
+          <SectionTitle>NHL et Magnus</SectionTitle>
+          <Comparison record={record} nhl={player.nhl} magnus={player.magnus} />
+        </>
+      )}
+
+      <Legal className="mt-9 px-4" />
+      <div className="px-4 pt-1">
+        <DeleteAccountForm deleteAccount={deleteAccount} />
+      </div>
+    </Screen>
+  );
+}
+
+function percent(part: number, { played }: Tally): string {
+  return `${played > 0 ? Math.round((part / played) * 100) : 0} %`;
+}
+
+function Figure({ value, label, note, gold = false }: { value: string; label: string; note?: string; gold?: boolean }) {
+  return (
+    <p className="min-w-0">
+      <span className={`font-poster block text-[27px] leading-[34px] ${gold ? "text-gold" : ""}`}>{value}</span>
+      <span className="block text-[15px] leading-[19px]">{label}</span>
+      {note && <span className="block text-[15px] leading-[19px] text-mute">{note}</span>}
+    </p>
+  );
+}
+
+async function LastPicks({ supabase, userId, now }: { supabase: SupabaseClient; userId: string; now: Date }) {
+  const picks = await loadPlayedPicks(supabase, userId, 5);
+  return (
+    <>
+      <PlayedPicks picks={picks} now={now} />
+      <p className="mx-4 mt-3 text-[15px] leading-5 text-mute">Scores après 60 minutes de jeu.</p>
+    </>
+  );
+}
+
+function Comparison({ record, nhl, magnus }: { record: MyRecord; nhl: number; magnus: number }) {
+  const rows: [string, string, string, string][] = [
+    ["Points", formatPoints(nhl), formatPoints(magnus), formatPoints(nhl + magnus)],
+    ...(
+      [
+        ["Pronos joués", (t) => formatPoints(t.played)],
+        ["Bons pronos", (t) => formatPoints(t.good)],
+        ["Réussite", (t) => (t.played > 0 ? percent(t.good, t) : "–")],
+        ["Scores exacts", (t) => formatPoints(t.exact)],
+      ] as [string, (t: Tally) => string][]
+    ).map(([label, show]): [string, string, string, string] => [
+      label,
+      show(record.nhl),
+      show(record.magnus),
+      show(record.all),
+    ]),
+  ];
+  return (
+    <table className="mx-4 w-[calc(100%-2rem)] border-collapse text-base">
+      <thead>
+        <tr className="text-mute">
+          <th scope="col" className="h-[34px]">
+            <span className="sr-only">Statistique</span>
+          </th>
+          {["NHL", "Magnus", "Total"].map((name) => (
+            <th key={name} scope="col" className="text-right font-medium">
+              {name}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([label, ...values]) => (
+          <tr key={label} className="border-t border-line">
+            <th scope="row" className="py-2.5 text-left font-medium">
+              {label}
+            </th>
+            {values.map((value, i) => (
+              <td
+                key={i}
+                className={`py-2.5 text-right ${i === 2 ? "font-title" : "text-[17px] font-semibold"}`}
+              >
+                {value}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

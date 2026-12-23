@@ -7,12 +7,10 @@ import { USERNAME_MAX, USERNAME_MIN, escapeLike } from "@/lib/username";
 
 // Pseudo d'un compte créé avec Apple / Google (pas de formulaire
 // d'inscription) : mêmes règles qu'à l'inscription par email.
-export async function chooseUsername(formData: FormData) {
+export async function chooseUsername(_: { error?: string }, formData: FormData): Promise<{ error?: string }> {
   const username = String(formData.get("username") ?? "").trim();
-  const back = (message: string) => redirect(`/choisir-pseudo?error=${encodeURIComponent(message)}`);
-
   if (username.length < USERNAME_MIN || username.length > USERNAME_MAX) {
-    back(`Le pseudo doit faire entre ${USERNAME_MIN} et ${USERNAME_MAX} caractères.`);
+    return { error: `Le pseudo doit faire entre ${USERNAME_MIN} et ${USERNAME_MAX} caractères.` };
   }
 
   const supabase = await createClient();
@@ -27,11 +25,16 @@ export async function chooseUsername(formData: FormData) {
     .select("id")
     .ilike("username", escapeLike(username))
     .limit(1);
-  if (taken && taken.length > 0) back("Ce pseudo est déjà pris, choisis-en un autre.");
+  if (taken && taken.length > 0) return { error: "Ce pseudo est déjà pris, choisis-en un autre." };
 
   const { error } = await admin.from("profiles").insert({ id: user.id, username });
   if (error) {
-    back(error.code === "23505" ? "Ce pseudo est déjà pris, choisis-en un autre." : "Erreur lors de la création du profil.");
+    return {
+      error:
+        error.code === "23505"
+          ? "Ce pseudo est déjà pris, choisis-en un autre."
+          : "Ça n’a pas marché, réessaie dans un instant.",
+    };
   }
 
   redirect("/bienvenue");

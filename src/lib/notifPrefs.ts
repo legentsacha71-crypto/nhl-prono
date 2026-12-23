@@ -12,12 +12,12 @@ export const PUSH_CATEGORIES = [
   {
     id: "recap",
     label: "Récap du matin",
-    description: "Vers 9 h : tes points de la nuit et ta place dans tes ligues.",
+    description: "Vers 9 h\u00a0: tes points de la nuit et ta place dans tes ligues.",
   },
   {
     id: "results",
     label: "Scores exacts",
-    description: "Dès que tu trouves le score exact d'un match.",
+    description: "Dès que tu trouves le score exact d’un match.",
   },
   {
     id: "leagues",
@@ -27,16 +27,16 @@ export const PUSH_CATEGORIES = [
   {
     id: "chat",
     label: "Messages des ligues",
-    description: "Quand le chat d'une de tes ligues se réveille.",
+    description: "Quand le chat d’une de tes ligues se réveille.",
   },
   {
     id: "friends",
     label: "Amis",
-    description: "Demandes d'ami reçues et acceptées.",
+    description: "Demandes d’ami reçues et acceptées.",
   },
   {
     id: "news",
-    label: "Nouveautés de l'appli",
+    label: "Nouveautés de l’appli",
     description: "Les annonces de La Nuit Hockey, rarement.",
   },
 ] as const;

@@ -1,96 +1,80 @@
-import Link from "next/link";
-import Logo from "@/components/Logo";
+import type { Metadata } from "next";
+import { ChevronDown } from "lucide-react";
+import PlainPage, { ContactLink } from "@/components/PlainPage";
 
-export const metadata = {
-  title: "Assistance — La Nuit Hockey",
+export const metadata: Metadata = {
+  title: "Aide · La Nuit Hockey",
 };
 
 const FAQ = [
   {
-    question: "Comment créer ou rejoindre une ligue ?",
+    question: "Comment faire un prono\u00a0?",
     answer:
-      "Depuis l'app, rends-toi dans l'onglet Ligues. Tu peux créer une nouvelle ligue privée (un code d'invitation est généré automatiquement) ou rejoindre une ligue existante en entrant le code que t'a partagé un ami.",
+      "Touche un match, puis l’équipe qui gagne\u00a0: un score se met tout seul, et tu l’ajustes. C’est enregistré tout de suite. Tu peux le changer jusqu’au début du match.",
   },
   {
-    question: "J'ai oublié mon mot de passe, comment faire ?",
+    question: "Comment sont comptés les points\u00a0?",
     answer:
-      "Sur l'écran de connexion, utilise le lien \"Mot de passe oublié\" pour recevoir un email de réinitialisation à l'adresse associée à ton compte.",
+      "Tu marques des points si tu trouves le vainqueur, ou le match nul. Moins c’était attendu, plus tu en marques. Avec le score exact, tu gagnes un bonus de 15 à 300 points. On compte le score après 60 minutes de jeu, sans la prolongation ni les tirs au but.",
   },
   {
-    question: "Comment modifier ou supprimer mon pronostic ?",
+    question: "Comment jouer avec mes potes\u00a0?",
     answer:
-      "Tant que le match n'a pas commencé, il te suffit de retaper le score dans l'appli : il est sauvegardé automatiquement. Une fois le match commencé, le pronostic est verrouillé et ne peut plus être modifié.",
+      "Dans l’onglet des ligues, crée ta ligue et envoie-leur le code. Tu as reçu un code\u00a0? Touche «\u00a0J’ai un code\u00a0». Avec un lien d’invitation, il n’y a rien à taper.",
   },
   {
-    question: "Comment supprimer mon compte ?",
-    answer:
-      "Depuis le menu de l'appli (les trois barres en haut à gauche), l'option « Supprimer mon compte » efface définitivement ton compte et tes données associées.",
+    question: "J’ai oublié mon mot de passe",
+    answer: "Écris-nous depuis l’adresse e-mail de ton compte, on t’aide à en choisir un nouveau.",
   },
   {
-    question: "Je vois une erreur ou un score incorrect, que faire ?",
+    question: "Un score est faux ou en retard",
     answer:
-      "Les calendriers et les scores sont récupérés automatiquement depuis des sources publiques ; en cas d'écart temporaire (match en cours, mise à jour en retard), l'affichage se corrige généralement en quelques minutes. Si le problème persiste, contacte-nous.",
+      "Les calendriers et les scores arrivent automatiquement de sources publiques. Un écart se corrige en général en quelques minutes. Si ça dure, écris-nous.",
   },
   {
-    question: "Est-ce qu'on parie de l'argent ?",
+    question: "Est-ce qu’on parie de l’argent\u00a0?",
     answer:
-      "Non. La Nuit Hockey est un jeu de pronostics entièrement gratuit, sans aucune mise ni gain d'argent : on y gagne seulement des points pour le classement entre amis.",
+      "Non. La Nuit Hockey est un jeu gratuit, sans mise ni gain d’argent. On y gagne seulement des points, pour le classement.",
   },
   {
-    question: "La Nuit Hockey est-elle liée à la NHL ou à la Ligue Magnus ?",
+    question: "Comment supprimer mon compte\u00a0?",
     answer:
-      "Non. La Nuit Hockey est une appli indépendante. Elle n'est ni affiliée à la NHL, à ses équipes, à la Fédération française de hockey sur glace (FFHG, Ligue Magnus) ou à ses clubs, ni approuvée ou sponsorisée par eux. Les noms des ligues et des équipes ne sont cités que pour désigner les matchs.",
+      "Ouvre le menu, les trois barres en haut à gauche, puis «\u00a0Supprimer mon compte\u00a0». Ton compte et tes données sont effacés pour de bon.",
+  },
+  {
+    question: "L’appli est-elle liée à la NHL ou à la Ligue Magnus\u00a0?",
+    answer:
+      "Non. La Nuit Hockey est une appli indépendante. Elle n’est ni affiliée à la NHL, à ses équipes, à la Fédération française de hockey sur glace (FFHG, Ligue Magnus) ou à ses clubs, ni approuvée ou sponsorisée par eux. Les noms et les logos des ligues et des équipes appartiennent à leurs propriétaires et ne servent qu’à désigner les matchs.",
   },
 ];
 
 export default function AssistancePage() {
   return (
-    <div className="min-h-screen p-6 py-12">
-      <div className="mx-auto w-full max-w-2xl space-y-6">
-        <Logo size="md" className="justify-center" />
-        <h1 className="text-center text-2xl font-bold text-sky-400">
-          Assistance
-        </h1>
-        <p className="text-center text-sm text-neutral-400">
-          Une question sur La Nuit Hockey ? Tu trouveras peut-être ta réponse
-          ci-dessous, sinon écris-nous directement.
+    <PlainPage title="Aide">
+      <ul>
+        {FAQ.map(({ question, answer }, i) => (
+          <li key={question} className={i > 0 ? "border-t border-line" : ""}>
+            <details className="group">
+              <summary className="flex min-h-[60px] cursor-pointer list-none items-center gap-3 py-3 [&::-webkit-details-marker]:hidden">
+                <h2 className="min-w-0 flex-1 text-[17px] font-semibold leading-[22px]">{question}</h2>
+                <ChevronDown
+                  size={20}
+                  strokeWidth={2.4}
+                  aria-hidden="true"
+                  className="flex-none text-mute transition-transform duration-200 group-open:rotate-180"
+                />
+              </summary>
+              <p className="pb-5 pr-8 text-[17px] leading-[24px] text-soft">{answer}</p>
+            </details>
+          </li>
+        ))}
+      </ul>
+      <section className="relief mt-6 rounded-[20px] bg-[#14161c] p-5">
+        <h2 className="font-title text-lg leading-6">Une autre question&nbsp;?</h2>
+        <p className="mt-1 text-[17px] leading-[24px] text-soft">
+          Écris-nous à <ContactLink />, on te répond au plus vite.
         </p>
-
-        <div className="space-y-4">
-          {FAQ.map((item) => (
-            <section
-              key={item.question}
-              className="rounded-lg border border-neutral-800 bg-neutral-900 p-4"
-            >
-              <h2 className="mb-1 text-sm font-semibold text-neutral-100">
-                {item.question}
-              </h2>
-              <p className="text-sm leading-relaxed text-neutral-400">
-                {item.answer}
-              </p>
-            </section>
-          ))}
-        </div>
-
-        <section className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 text-center">
-          <h2 className="mb-1 text-sm font-semibold text-neutral-100">
-            Une autre question ?
-          </h2>
-          <p className="text-sm text-neutral-400">
-            Écris-nous à{" "}
-            <span className="font-medium text-neutral-100">
-              contact@lanuitnhl.com
-            </span>{" "}
-            et on te répond au plus vite.
-          </p>
-        </section>
-
-        <div className="pt-4 text-center">
-          <Link href="/login" className="text-sm text-sky-400 hover:underline">
-            ← Retour à la connexion
-          </Link>
-        </div>
-      </div>
-    </div>
+      </section>
+    </PlainPage>
   );
 }

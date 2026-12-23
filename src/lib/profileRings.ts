@@ -15,13 +15,14 @@ export type ProfileRingTier = {
 };
 
 export const PROFILE_RING_TIERS: ProfileRingTier[] = [
-  { key: "bronze", label: "Bronze", threshold: 0, image: "/rings/ring-bronze.png" },
-  { key: "argent", label: "Argent", threshold: 600, image: "/rings/ring-argent.png" },
-  { key: "or", label: "Or", threshold: 1500, image: "/rings/ring-or.png" },
-  { key: "diamant", label: "Diamant", threshold: 3000, image: "/rings/ring-diamant.png" },
-  { key: "jade", label: "Jade", threshold: 5500, image: "/rings/ring-jade.png" },
-  { key: "rubis", label: "Rubis", threshold: 9000, image: "/rings/ring-rubis.png" },
-  { key: "violet", label: "Violet", threshold: 14000, image: "/rings/ring-violet.png" },
+  { key: "bronze", label: "Bronze", threshold: 0, image: "/3d/anneau-bronze.webp" },
+  { key: "argent", label: "Argent", threshold: 600, image: "/3d/anneau-argent.webp" },
+  { key: "or", label: "Or", threshold: 1500, image: "/3d/anneau-or.webp" },
+  { key: "diamant", label: "Diamant", threshold: 3000, image: "/3d/anneau-diamant.webp" },
+  { key: "jade", label: "Jade", threshold: 5500, image: "/3d/anneau-jade.webp" },
+  { key: "rubis", label: "Rubis", threshold: 9000, image: "/3d/anneau-rubis.webp" },
+  { key: "violet", label: "Violet", threshold: 14000, image: "/3d/anneau-violet.webp" },
+  { key: "saphir", label: "Saphir", threshold: 22000, image: "/3d/anneau-saphir.webp" },
 ];
 
 // Le palier Bronze est à 0 point : tout le monde a un anneau visible dès son

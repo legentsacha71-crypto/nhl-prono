@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { getCurrentUser } from "@/utils/supabase/user";
 
-// Recherche de joueurs par pseudo pour la page Mes amis (FriendSearch.tsx) :
+// Recherche de joueurs par pseudo pour la page Mes amis (friends/Finder.tsx) :
 // quelques suggestions dès 2 lettres, plutôt que de devoir connaître le
 // pseudo exact.
 export async function GET(request: NextRequest) {
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("profiles")
-    .select("id, username, avatar_url")
+    .select("id, username, avatar_url, favorite_team")
     .ilike("username", pattern)
     .neq("id", user.id)
     .order("username")
@@ -29,6 +29,7 @@ export async function GET(request: NextRequest) {
         id: p.id as string,
         username: p.username as string,
         avatarUrl: (p.avatar_url as string | null) ?? null,
+        favorite: (p.favorite_team as string | null) ?? null,
       })),
     },
     { headers: { "Cache-Control": "no-store" } },

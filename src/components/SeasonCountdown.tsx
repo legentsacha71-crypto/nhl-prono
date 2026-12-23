@@ -1,61 +1,38 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
-function getTimeLeft(targetDate: string) {
-  const diff = new Date(targetDate).getTime() - Date.now();
-  if (diff <= 0) return null;
-
-  return {
-    days: Math.floor(diff / (1000 * 60 * 60 * 24)),
-    hours: Math.floor((diff / (1000 * 60 * 60)) % 24),
-    minutes: Math.floor((diff / (1000 * 60)) % 60),
-    seconds: Math.floor((diff / 1000) % 60),
-  };
+// Hors saison : jours, heures et minutes avant la reprise en NHL. Rien côté
+// serveur : l'heure y serait déjà décalée à l'affichage.
+function subscribe(callback: () => void) {
+  const timer = setInterval(callback, 30_000);
+  return () => clearInterval(timer);
 }
 
-export default function SeasonCountdown({
-  targetDate,
-}: {
-  targetDate: string;
-}) {
-  const [timeLeft, setTimeLeft] = useState(() => getTimeLeft(targetDate));
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setTimeLeft(getTimeLeft(targetDate));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [targetDate]);
-
-  if (!timeLeft) return null;
+export default function SeasonCountdown({ targetDate }: { targetDate: string }) {
+  const target = Date.parse(targetDate);
+  const minutes = useSyncExternalStore(
+    subscribe,
+    () => Math.max(0, Math.floor((target - Date.now()) / 60_000)),
+    () => null,
+  );
+  if (minutes === 0) return null;
+  const units =
+    minutes === null
+      ? ["–", "–", "–"]
+      : [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60), minutes % 60].map(String);
 
   return (
-    <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 text-center shadow-lg shadow-black/20">
-      <p className="mb-2 text-sm text-neutral-400">
-        Début de la saison régulière en NHL
-      </p>
-      <div className="flex justify-center gap-4">
-        {[
-          { value: timeLeft.days, label: "jours" },
-          { value: timeLeft.hours, label: "h" },
-          { value: timeLeft.minutes, label: "min" },
-          { value: timeLeft.seconds, label: "s" },
-        ].map((unit) => (
-          <div key={unit.label}>
-            {/* Le rendu serveur date de 1 à 2 s de plus que l'hydratation : sans
-                suppressHydrationWarning, React signale l'écart et refait
-                toute la page côté client. */}
-            <p
-              suppressHydrationWarning
-              className="bg-gradient-to-b from-sky-300 to-sky-500 bg-clip-text text-2xl font-black text-transparent drop-shadow-[0_0_10px_rgba(56,189,248,0.25)]"
-            >
-              {unit.value}
-            </p>
-            <p className="text-xs text-neutral-500">{unit.label}</p>
-          </div>
+    <section className="mt-10 px-4">
+      <h2 className="font-poster text-[21px] leading-[26px]">La NHL reprend dans</h2>
+      <div className="mt-3 grid grid-cols-3 gap-3">
+        {["jours", "heures", "minutes"].map((unit, i) => (
+          <span key={unit} className="well rounded-2xl py-3 text-center">
+            <span className="score font-poster block text-[34px] leading-10">{units[i]}</span>
+            <span className="block text-[15px] leading-5 text-mute">{unit}</span>
+          </span>
         ))}
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,7 +1,9 @@
 "use client";
 
-import { BellOff, BellRing, Clock, MessageCircle, Target } from "lucide-react";
+import { Clock, MessageCircle, Target } from "lucide-react";
 import BottomSheet from "@/components/BottomSheet";
+import PerkList from "@/components/PerkList";
+import { PUSH_SETTINGS_PATH, type PushPlatform } from "@/lib/pushDevice";
 
 // Fenêtre affichée à l'ouverture de l'appli pour proposer les notifications,
 // avant la demande officielle d'iOS / Android (qui ne s'affiche qu'une fois :
@@ -26,82 +28,39 @@ export default function PushPermissionSheet({
   onDecline,
 }: {
   ask: PushAsk;
-  platform: "ios" | "android";
+  platform: PushPlatform;
   onAccept: () => void;
   onDecline: () => void;
 }) {
   const off = ask === "settings";
   const canOpenSettings = platform === "ios";
-  const settingsPath =
-    platform === "ios"
-      ? "Réglages › La Nuit Hockey › Notifications"
-      : "Paramètres › Applications › La Nuit Hockey › Notifications";
 
   return (
-    <BottomSheet labelledBy="push-sheet-title">
-      <div
-        className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full ring-1 ${
-          off ? "bg-amber-500/10 ring-amber-500/40" : "bg-sky-500/15 ring-sky-500/40"
-        }`}
-      >
-        {off ? (
-          <BellOff className="h-8 w-8 text-amber-400" aria-hidden="true" />
-        ) : (
-          <BellRing className="h-8 w-8 text-sky-400" aria-hidden="true" />
-        )}
-      </div>
-
-      <h2
-        id="push-sheet-title"
-        className="mt-4 text-center font-display text-3xl uppercase leading-none tracking-wide text-neutral-50"
-      >
-        {off ? "Tes notifications sont coupées" : "Active les notifications"}
-      </h2>
-      <p className="mt-2 text-center text-sm text-neutral-400">
-        {off ? "Tu rates les rappels et les alertes de la soirée :" : "Pour ne rien rater de la soirée :"}
+    <BottomSheet title={off ? "Tes notifications sont coupées" : "Active les notifications"}>
+      <p className="text-[17px] leading-[23px] text-soft">
+        {off ? "Tu rates les rappels et les alertes de la soirée\u00a0:" : "Pour ne rien rater de la soirée\u00a0:"}
       </p>
-
-      <ul className="mt-5 space-y-3">
-        {PERKS.map(({ icon: Icon, text }) => (
-          <li key={text} className="flex items-center gap-3 rounded-xl bg-neutral-800/60 px-3.5 py-3">
-            <Icon className="h-5 w-5 shrink-0 text-sky-400" aria-hidden="true" />
-            <span className="text-sm leading-snug text-neutral-200">{text}</span>
-          </li>
-        ))}
-      </ul>
-
+      <PerkList perks={PERKS} />
       {off && (
-        <p className="mt-4 text-center text-xs leading-relaxed text-neutral-400">
-          Pour les rallumer : <span className="font-semibold text-neutral-200">{settingsPath}</span>
+        <p className="mt-5 text-base leading-[21px] text-mute">
+          Pour les rallumer&nbsp;: <span className="font-semibold text-ink">{PUSH_SETTINGS_PATH[platform]}</span>
         </p>
       )}
-
-      <div className="mt-6 space-y-2">
-        {(!off || canOpenSettings) && (
-          <button
-            type="button"
-            onClick={onAccept}
-            className="w-full rounded-xl bg-sky-500 py-3.5 text-[15px] font-semibold text-neutral-950 transition-transform active:scale-[0.98]"
-          >
-            {off ? "Ouvrir les Réglages" : "Oui, activer les notifications"}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onDecline}
-          className={`w-full rounded-xl py-3 text-sm font-semibold transition-transform active:scale-[0.98] ${
-            off && !canOpenSettings
-              ? "bg-neutral-800 text-neutral-100"
-              : "text-neutral-400"
-          }`}
-        >
-          {off && !canOpenSettings ? "Compris" : "Non merci"}
+      {(!off || canOpenSettings) && (
+        <button type="button" onClick={onAccept} className="btn-main tap mt-7">
+          {off ? "Ouvrir les Réglages" : "Oui, activer les notifications"}
         </button>
-      </div>
-
+      )}
+      <button
+        type="button"
+        onClick={onDecline}
+        className={off && !canOpenSettings ? "btn-soft tap mt-7 w-full" : "mt-2 h-12 w-full text-base font-semibold text-soft"}
+      >
+        {off && !canOpenSettings ? "Compris" : "Non merci"}
+      </button>
       {!off && (
-        <p className="mt-2 text-center text-[11px] text-neutral-600">
-          Tu pourras changer d&apos;avis à tout moment dans les réglages du téléphone.
+        <p className="mt-1 text-center text-sm leading-[19px] text-mute">
+          Tu pourras changer d’avis à tout moment dans les réglages du téléphone.
         </p>
       )}
     </BottomSheet>

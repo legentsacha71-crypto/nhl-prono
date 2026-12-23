@@ -1,4 +1,5 @@
 import type { Game } from "./gameDates";
+import type { Odds } from "./odds";
 
 // Données d'un jour de match de la page Matchs, pour une compétition :
 // rendues par le serveur pour le premier jour affiché, puis demandées à
@@ -12,19 +13,16 @@ export type CardPrediction = {
   boosted: boolean;
   points: number | null;
   is_exact_score: boolean | null;
+  // Détail des points d'un match noté : bon vainqueur, bonus du score exact.
+  base_points?: number | null;
+  bonus_points?: number | null;
+  // Heure du dernier enregistrement, pour savoir lequel est le plus récent
+  // entre le prono du serveur et celui du téléphone (voir picks.ts).
+  updated_at?: string | null;
 };
 
-export type WinPoints = {
-  homeWinProbability: number;
-  awayWinProbability: number;
-  drawProbability: number;
-  homePoints: number;
-  awayPoints: number;
-  drawPoints: number;
-};
-
-// Points en jeu pour le pronostic du joueur : bon vainqueur, et bonus du
-// score exact (avant le boost x2).
+// Points en jeu pour un score : bon vainqueur, et bonus du score exact
+// (avant le boost x2).
 export type Stakes = { basePoints: number; bonus: number };
 
 // Prono d'un pote (ami ou membre d'une ligue du joueur), visible seulement
@@ -41,8 +39,9 @@ export type FriendPick = {
 export type LeagueDay = {
   games: Game[];
   predictions: Record<number, CardPrediction>;
-  winPoints: Record<number, WinPoints>;
-  stakes: Record<number, Stakes>;
+  // Buts attendus des matchs pas encore terminés, d'où le téléphone déduit
+  // chances, points et bonus de n'importe quel score (voir odds.ts).
+  odds: Record<number, Odds>;
   // Matchs commencés : les pronos des potes ; à venir : combien en ont fait.
   friends: Record<number, FriendPick[]>;
   friendCounts: Record<number, number>;
@@ -51,7 +50,8 @@ export type LeagueDay = {
   emptyMessage: string;
 };
 
-export type MatchDay = { day: string; nhl: LeagueDay; magnus: LeagueDay };
+// `at` : heure du serveur quand il a préparé ces données.
+export type MatchDay = { day: string; at: number; nhl: LeagueDay; magnus: LeagueDay };
 
 // Bilan d'un jour (bandeau des jours, accueil) : pronos, pronos notés, bons
 // pronos (des points), points et scores exacts.

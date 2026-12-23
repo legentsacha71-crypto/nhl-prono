@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Bebas_Neue } from "next/font/google";
+import { Archivo, Barlow_Semi_Condensed, Geist } from "next/font/google";
 import "./globals.css";
 import PushRegistration from "@/components/PushRegistration";
 import AppUpdatePrompt from "@/components/AppUpdatePrompt";
@@ -10,22 +10,26 @@ import NavigationOverlay from "@/components/NavigationOverlay";
 import BottomNav from "@/components/BottomNav";
 import PointsToast from "@/components/PointsToast";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// Barre du haut, barre du bas et logo.
+const geist = Geist({
+  variable: "--font-geist",
   subsets: ["latin"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+// Titres, gros chiffres et noms d'équipe, en version élargie (axe « wdth »),
+// façon affiche de match.
+const archivo = Archivo({
+  variable: "--font-archivo",
   subsets: ["latin"],
+  axes: ["wdth"],
 });
 
-// Police impactante façon tableau d'affichage sportif, utilisée uniquement
-// pour le gros chiffre de points dans l'onglet "Stats" du profil.
-const bebasNeue = Bebas_Neue({
-  variable: "--font-bebas",
+// Tout le reste : étroite, elle fait tenir un long pseudo ou deux noms
+// d'équipe sur une ligne sans descendre sous 14 px.
+const barlow = Barlow_Semi_Condensed({
+  variable: "--font-barlow",
   subsets: ["latin"],
-  weight: "400",
+  weight: ["500", "600"],
 });
 
 export const metadata: Metadata = {
@@ -59,7 +63,7 @@ export default function RootLayout({
   return (
     <html
       lang="fr"
-      className={`${geistSans.variable} ${geistMono.variable} ${bebasNeue.variable} h-full antialiased`}
+      className={`${geist.variable} ${archivo.variable} ${barlow.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col font-sans">
         <HideNativeSplash />

@@ -5,9 +5,9 @@ import SubmitButton from "./SubmitButton";
 
 type DeleteAccountFormProps = {
   deleteAccount: () => Promise<void>;
-  // Dans le menu de l'accueil, la section est déjà ouverte par l'entrée
-  // "Supprimer mon compte" : on saute le lien intermédiaire, et "Annuler"
-  // referme la section au lieu de revenir à ce lien.
+  // Dans le menu, la section est déjà ouverte par l'entrée "Supprimer mon
+  // compte" : on saute le lien intermédiaire, et "Annuler" referme la section
+  // au lieu de revenir à ce lien.
   startExpanded?: boolean;
   onCancel?: () => void;
 };
@@ -17,53 +17,39 @@ const CONFIRM_WORD = "SUPPRIMER";
 // Suppression de compte : action irréversible, donc protégée par une étape
 // de confirmation explicite (saisir un mot précis) plutôt qu'un simple
 // clic, pour éviter les suppressions accidentelles.
-export default function DeleteAccountForm({
-  deleteAccount,
-  startExpanded = false,
-  onCancel,
-}: DeleteAccountFormProps) {
+export default function DeleteAccountForm({ deleteAccount, startExpanded = false, onCancel }: DeleteAccountFormProps) {
   const [expanded, setExpanded] = useState(startExpanded);
   const [confirmText, setConfirmText] = useState("");
 
   if (!expanded) {
     return (
-      <button
-        type="button"
-        onClick={() => setExpanded(true)}
-        className="text-xs text-neutral-500 underline-offset-2 transition-all duration-150 hover:text-red-400 hover:underline active:scale-[0.97]"
-      >
+      <button type="button" onClick={() => setExpanded(true)} className="h-11 text-base font-semibold text-mute">
         Supprimer mon compte
       </button>
     );
   }
 
   return (
-    <form action={deleteAccount} className="space-y-2">
-      <p className="text-xs text-neutral-400">
-        Cette action est{" "}
-        <span className="font-semibold text-red-400">définitive</span> : ton
-        profil, tes pronostics, tes amitiés et tes messages seront supprimés.
-        Tape{" "}
-        <span className="font-mono font-semibold text-neutral-200">
-          {CONFIRM_WORD}
-        </span>{" "}
-        pour confirmer.
+    <form action={deleteAccount} className="space-y-3">
+      <p className="text-base leading-[21px] text-soft">
+        C’est définitif&nbsp;: ton profil, tes pronos, tes amis et tes messages seront supprimés. Écris{" "}
+        <span className="font-title text-ink">{CONFIRM_WORD}</span> pour confirmer.
       </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="text"
-          value={confirmText}
-          onChange={(e) => setConfirmText(e.target.value)}
-          placeholder={CONFIRM_WORD}
-          className="min-w-32 flex-1 rounded-md border border-red-900 bg-neutral-950 p-2 text-sm text-neutral-100 placeholder:text-neutral-600 transition-colors focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500/50"
-        />
-        <SubmitButton
-          disabled={confirmText !== CONFIRM_WORD}
-          className="shrink-0 rounded-md bg-red-700 px-3 py-2 text-sm font-medium text-white shadow-sm shadow-red-950/40 transition-all duration-150 hover:bg-red-600 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          Supprimer définitivement
-        </SubmitButton>
-      </div>
+      <input
+        type="text"
+        value={confirmText}
+        onChange={(e) => setConfirmText(e.target.value)}
+        placeholder={CONFIRM_WORD}
+        aria-label={`Écris ${CONFIRM_WORD} pour confirmer`}
+        autoComplete="off"
+        className="field"
+      />
+      <SubmitButton
+        disabled={confirmText !== CONFIRM_WORD}
+        className="btn-soft tap w-full !bg-none !bg-[#8f1d1d] disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        Supprimer définitivement
+      </SubmitButton>
       <button
         type="button"
         onClick={() => {
@@ -71,7 +57,7 @@ export default function DeleteAccountForm({
           if (onCancel) onCancel();
           else setExpanded(false);
         }}
-        className="text-xs text-neutral-500 transition-all duration-150 hover:text-neutral-300 active:scale-[0.97]"
+        className="h-11 w-full text-base font-semibold text-soft"
       >
         Annuler
       </button>

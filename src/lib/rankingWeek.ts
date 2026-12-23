@@ -15,18 +15,6 @@ const PARTS_FORMAT = new Intl.DateTimeFormat("en-US", {
 });
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const WEEKDAY_DAY_FORMAT = new Intl.DateTimeFormat("fr-FR", {
-  weekday: "long",
-  day: "numeric",
-  timeZone: PARIS,
-});
-const FULL_DATE_FORMAT = new Intl.DateTimeFormat("fr-FR", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  timeZone: PARIS,
-});
-
 export type WeekBounds = { start: Date; end: Date };
 
 function parisParts(date: Date) {
@@ -83,15 +71,4 @@ export function parisWeekBounds(now: Date = new Date(), weeksAgo = 0): WeekBound
     start: parisMidnightUTC(year, month, monday),
     end: parisMidnightUTC(year, month, monday + 7),
   };
-}
-
-// "lundi 21 au dimanche 27 septembre" (ou "lundi 28 septembre au dimanche
-// 4 octobre" quand la semaine chevauche deux mois).
-export function formatWeekRange({ start, end }: WeekBounds): string {
-  const lastDay = new Date(end.getTime() - 12 * 60 * 60_000);
-  const sameMonth = parisParts(start).month === parisParts(lastDay).month;
-  const from = sameMonth
-    ? WEEKDAY_DAY_FORMAT.format(start)
-    : FULL_DATE_FORMAT.format(start);
-  return `${from} au ${FULL_DATE_FORMAT.format(lastDay)}`;
 }

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { RulesList } from "@/components/RulesCard";
 import DeleteAccountForm from "@/components/DeleteAccountForm";
+import { fitText } from "@/lib/fitText";
 
 type Section = "rules" | "username" | "delete";
 
@@ -35,6 +36,8 @@ type HomeMenuProps = {
 };
 
 const noopSubscribe = () => () => {};
+
+const ROW = "flex min-h-14 w-full items-center gap-3.5 px-4 text-left text-[17px] font-semibold active:bg-white/5";
 
 function MenuSection({
   id,
@@ -54,28 +57,24 @@ function MenuSection({
   children: ReactNode;
 }) {
   return (
-    <div className="border-b border-neutral-800">
+    <div>
       <button
         type="button"
         aria-expanded={open}
         aria-controls={id}
         onClick={onToggle}
-        className={`flex w-full items-center gap-3 px-5 py-4 text-left text-sm font-medium transition-colors duration-150 active:bg-neutral-800/60 ${
-          danger ? "text-red-400" : "text-neutral-100"
-        }`}
+        className={`${ROW} ${danger ? "text-alert" : ""}`}
       >
-        <Icon size={20} aria-hidden="true" className="shrink-0" />
+        <Icon size={21} strokeWidth={2.1} aria-hidden="true" className="shrink-0" />
         <span className="flex-1">{title}</span>
         <ChevronRight
-          size={18}
+          size={19}
           aria-hidden="true"
-          className={`shrink-0 text-neutral-500 transition-transform duration-200 ${
-            open ? "rotate-90" : ""
-          }`}
+          className={`shrink-0 text-mute transition-transform duration-200 ${open ? "rotate-90" : ""}`}
         />
       </button>
       {open && (
-        <div id={id} className="px-5 pb-5">
+        <div id={id} className="px-4 pb-6 pt-1">
           {children}
         </div>
       )}
@@ -107,17 +106,17 @@ function UsernameForm({
             setMessage(
               error
                 ? { ok: false, text: error }
-                : { ok: true, text: "✓ Pseudo mis à jour" },
+                : { ok: true, text: "C’est fait, ton pseudo a changé." },
             );
           } catch {
-            setMessage({ ok: false, text: "Erreur réseau, réessaie." });
+            setMessage({ ok: false, text: "Pas de réseau, réessaie." });
           }
         });
       }}
-      className="space-y-2"
+      className="space-y-3"
     >
-      <label htmlFor="menu-username" className="block text-xs text-neutral-400">
-        Nouveau pseudo (3 à 20 caractères)
+      <label htmlFor="menu-username" className="block text-base text-soft">
+        De 3 à 20 caractères
       </label>
       <div className="flex items-center gap-2">
         <input
@@ -132,20 +131,20 @@ function UsernameForm({
           maxLength={20}
           autoComplete="off"
           autoCapitalize="off"
-          className="min-w-0 flex-1 rounded-md border border-neutral-700 bg-neutral-950 p-2 text-sm text-neutral-100 transition-colors focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/50"
+          className="field min-w-0 flex-1"
         />
         <button
           type="submit"
           disabled={isPending || unchanged || trimmed.length < 3}
-          className="shrink-0 rounded-md bg-sky-600 px-3 py-2 text-sm font-medium text-white transition-all duration-150 hover:bg-sky-500 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+          className="btn-soft tap min-h-[50px] flex-none disabled:opacity-50"
         >
-          {isPending ? "…" : "Enregistrer"}
+          {isPending ? "…" : "OK"}
         </button>
       </div>
       {message && (
         <p
           role="status"
-          className={`text-xs ${message.ok ? "text-emerald-400" : "text-red-400"}`}
+          className={`text-base ${message.ok ? "text-ink" : "text-alert"}`}
         >
           {message.text}
         </p>
@@ -154,7 +153,7 @@ function UsernameForm({
   );
 }
 
-// Bouton "trois traits" en haut à gauche de l'accueil, qui ouvre un panneau
+// Bouton « trois traits » en haut à gauche, qui ouvre un panneau
 // latéral : réglages des notifications, règles du jeu, changement de
 // pseudo, déconnexion, suppression du compte.
 // Le panneau est rendu dans <body> (portail) : la barre du haut a un
@@ -209,7 +208,7 @@ export default function HomeMenu({
     >
       <div
         onClick={close}
-        className={`absolute inset-0 bg-black/60 transition-opacity duration-200 ${
+        className={`absolute inset-0 bg-[rgba(3,4,6,0.74)] transition-opacity duration-200 ${
           open ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -217,25 +216,26 @@ export default function HomeMenu({
         role="dialog"
         aria-modal="true"
         aria-label="Menu"
-        className={`absolute inset-y-0 left-0 flex w-[85%] max-w-xs flex-col border-r border-neutral-800 bg-neutral-900 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl shadow-black/50 transition-transform duration-200 ease-out ${
+        className={`absolute inset-y-0 left-0 flex w-[88%] max-w-sm flex-col rounded-r-[28px] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-out motion-reduce:transition-none ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
+        style={{
+          background: "linear-gradient(180deg, #20232a, #121419 70%)",
+          boxShadow: open ? "inset -1px 0 0 rgba(255,255,255,0.12), 24px 0 50px rgba(0,0,0,0.6)" : "none",
+        }}
       >
-        <div className="flex items-center justify-between border-b border-neutral-800 px-5 py-4">
-          <div className="min-w-0">
-            <p className="text-xs text-neutral-500">Connecté en tant que</p>
-            <p className="truncate text-sm font-semibold text-sky-400">
-              {username}
-            </p>
-          </div>
+        <div className="flex items-center gap-3 px-4 pb-2 pt-3">
+          <p className="font-poster min-w-0 flex-1 truncate leading-8" style={fitText(username, 236, 23)}>
+            {username}
+          </p>
           <button
             ref={closeRef}
             type="button"
             onClick={close}
             aria-label="Fermer le menu"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100"
+            className="-mr-2 grid h-11 w-11 shrink-0 place-items-center"
           >
-            <X size={20} aria-hidden="true" />
+            <X size={24} strokeWidth={2.4} aria-hidden="true" />
           </button>
         </div>
 
@@ -243,11 +243,11 @@ export default function HomeMenu({
           <Link
             href="/notifications/reglages"
             onClick={close}
-            className="flex w-full items-center gap-3 border-b border-neutral-800 px-5 py-4 text-left text-sm font-medium text-neutral-100 transition-colors duration-150 active:bg-neutral-800/60"
+            className={ROW}
           >
-            <Bell size={20} aria-hidden="true" className="shrink-0" />
+            <Bell size={21} strokeWidth={2.1} aria-hidden="true" className="shrink-0" />
             <span className="flex-1">Réglages des notifications</span>
-            <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-neutral-500" />
+            <ChevronRight size={19} aria-hidden="true" className="shrink-0 text-mute" />
           </Link>
 
           <MenuSection
@@ -270,12 +270,9 @@ export default function HomeMenu({
             <UsernameForm username={username} updateUsername={updateUsername} />
           </MenuSection>
 
-          <form action={signout} className="border-b border-neutral-800">
-            <button
-              type="submit"
-              className="flex w-full items-center gap-3 px-5 py-4 text-left text-sm font-medium text-neutral-100 transition-colors duration-150 active:bg-neutral-800/60"
-            >
-              <LogOut size={20} aria-hidden="true" className="shrink-0" />
+          <form action={signout}>
+            <button type="submit" className={ROW}>
+              <LogOut size={21} strokeWidth={2.1} aria-hidden="true" className="shrink-0" />
               <span className="flex-1">Se déconnecter</span>
             </button>
           </form>
@@ -295,6 +292,14 @@ export default function HomeMenu({
             />
           </MenuSection>
         </div>
+        <div className="flex gap-7 border-t border-line px-4 text-base text-mute">
+          <Link href="/assistance" onClick={close} className="-mx-2 flex min-h-[52px] items-center px-2">
+            Aide
+          </Link>
+          <Link href="/confidentialite" onClick={close} className="-mx-2 flex min-h-[52px] items-center px-2">
+            Confidentialité
+          </Link>
+        </div>
       </div>
     </div>
   );
@@ -308,7 +313,7 @@ export default function HomeMenu({
         aria-label="Ouvrir le menu"
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="-ml-1.5 flex h-9 w-9 items-center justify-center rounded-md text-neutral-300 transition-colors hover:bg-neutral-800 active:scale-95"
+        className="grid h-11 w-11 place-items-center text-[#d5dae0]"
       >
         <Menu size={22} aria-hidden="true" />
       </button>

@@ -1,120 +1,31 @@
+import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { getCurrentUser } from "@/utils/supabase/user";
-import {
-  getLeagueRankingsWithWeekly,
-  weekWinners,
-  type RankingEntry,
-} from "@/lib/ranking";
-import { formatWeekRange } from "@/lib/rankingWeek";
-import TopBar from "@/components/TopBar";
-import { CalendarDays } from "lucide-react";
-import { getUnreadCount } from "@/lib/unreadCount";
-import RankingBoard from "@/components/RankingBoard";
-import LeagueSwitch from "@/components/LeagueSwitch";
-import SlidingTabs from "@/components/SlidingTabs";
-import PageTitle from "@/components/PageTitle";
+import Screen, { ScreenTitle } from "@/components/Screen";
+import RankingScreen from "@/components/ranking/RankingScreen";
+import { readChoice } from "@/lib/competitionChoice.server";
 import { formatPoints } from "@/lib/formatPoints";
+import { loadPlayerPoints } from "@/lib/ranking";
+import { getUnreadCount } from "@/lib/unreadCount";
 
-// Onglets "Général" / "Semaine" d'une compétition : le classement de la
-// semaine (lundi-dimanche, heure de Paris) redonne leur chance aux joueurs
-// arrivés en cours de saison, et rappelle qui a gagné la semaine dernière.
-function CompetitionRanking({
-  general,
-  week,
-  lastWeek,
-  weekLabel,
-  currentUserId,
-}: {
-  general: RankingEntry[];
-  week: RankingEntry[];
-  lastWeek: RankingEntry[];
-  weekLabel: string;
-  currentUserId?: string;
-}) {
-  const winners = weekWinners(lastWeek);
-
-  return (
-    <SlidingTabs
-      tabs={[
-        {
-          key: "general",
-          label: "Général",
-          content: (
-            <RankingBoard ranking={general} currentUserId={currentUserId} />
-          ),
-        },
-        {
-          key: "semaine",
-          label: (
-            <span className="inline-flex items-center gap-1.5">
-              <CalendarDays size={16} aria-hidden="true" />
-              Cette semaine
-            </span>
-          ),
-          content: (
-            <div className="space-y-4">
-              <p className="text-center text-xs text-neutral-500">
-                Points des matchs du {weekLabel}
-              </p>
-              {winners.length > 0 && (
-                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-center text-sm text-amber-200">
-                  🏅 Vainqueur{winners.length > 1 ? "s" : ""} de la semaine
-                  dernière :{" "}
-                  <span className="font-semibold">
-                    {winners.map((w) => w.username).join(", ")}
-                  </span>{" "}
-                  ({formatPoints(winners[0].totalPoints)} pts)
-                </p>
-              )}
-              <RankingBoard
-                ranking={week}
-                currentUserId={currentUserId}
-                emptyMessage="Personne n'a encore marqué de points cette semaine."
-              />
-            </div>
-          ),
-        },
-      ]}
-    />
-  );
-}
-
+// Classement : tous les joueurs de l'appli. Celui des équipes est derrière
+// Matchs, celui des potes dans Ligues.
 export default async function RankingPage() {
   void getUnreadCount();
-  const supabase = await createClient();
-  const [user, { general, week, lastWeek, weekBounds }] = await Promise.all([
-    getCurrentUser(),
-    getLeagueRankingsWithWeekly(supabase),
-  ]);
-  const weekLabel = formatWeekRange(weekBounds);
+  const [supabase, user, choice] = await Promise.all([createClient(), getCurrentUser(), readChoice()]);
+  if (!user) redirect("/login");
+  const { players, lastWinners } = await loadPlayerPoints(supabase);
 
   return (
-    <div className="min-h-screen p-6 pt-28 pb-24">
-      <TopBar />
-      <div className="mx-auto w-full max-w-md space-y-4">
-        <PageTitle lead="Le" accent="classement" />
-
-        <LeagueSwitch
-          nhlContent={
-            <CompetitionRanking
-              general={general.nhl}
-              week={week.nhl}
-              lastWeek={lastWeek.nhl}
-              weekLabel={weekLabel}
-              currentUserId={user?.id}
-            />
-          }
-          magnusContent={
-            <CompetitionRanking
-              general={general.magnus}
-              week={week.magnus}
-              lastWeek={lastWeek.magnus}
-              weekLabel={weekLabel}
-              currentUserId={user?.id}
-            />
-          }
-        />
-      </div>
-    </div>
+    <Screen>
+      <ScreenTitle aside={`${formatPoints(players.length)} joueurs`}>Classement</ScreenTitle>
+      <RankingScreen
+        players={players.filter((p) => p.id === user.id || p.nhl + p.magnus > 0)}
+        total={players.length}
+        me={user.id}
+        choice={choice}
+        lastWinners={lastWinners}
+      />
+    </Screen>
   );
 }

@@ -1,63 +1,66 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getRanking, getRankingUntil, mainCompetition, rankOf } from "./ranking";
-import { leaguesOf, snapshotLeagues } from "./leagueMoves";
+import type { CompetitionChoice } from "./competitionChoice";
+import { loadLeaguesPoints, loadSeasonPoints } from "./ranking";
+import { leaguesWithMembers } from "./myLeagues";
+import { placePlayers, type PlayerPoints } from "./playerPoints";
 import { parisLastNightStart } from "./rankingWeek";
-import { addDays } from "./gameDates";
+import { eveningTitle } from "./matchView";
 import { EXACT_EVENT_PREFIX, toChatMessage, MESSAGE_COLUMNS } from "./leagueChat";
 import type { DayStat } from "./matchDayTypes";
 
-// Données des cartes de l'accueil : « Ta place » (classement général et
-// ligues, avec le mouvement depuis la nuit dernière), l'activité des potes
-// et la série de soirées réussies.
+// Données du bas de l'accueil : ma place (classement général et ligues, avec
+// le mouvement depuis la nuit dernière), ma dernière soirée, l'activité des
+// potes.
 
-export type Place = { rank: number; total: number; change: number };
+// rank null : personne n'a de place tant qu'il n'y a pas de points.
+// change > 0 : places gagnées depuis la nuit dernière.
+export type Place = { rank: number | null; total: number; change: number };
 export type LeaguePlace = Place & { id: string; name: string };
 
-// change > 0 : places gagnées depuis la nuit dernière.
-function place(before: number | null, now: number | null, total: number): Place | null {
-  if (now === null) return null;
-  return { rank: now, total, change: before === null ? 0 : before - now };
-}
-
+// Mes places dans le championnat choisi, comptées comme à l'écran Classement
+// et dans les ligues : parmi tous les joueurs, et dans la ligue où je suis le
+// mieux placé.
 export async function loadPlaces(
   supabase: SupabaseClient,
   userId: string,
-): Promise<{ general: Place | null; leagues: LeaguePlace[] }> {
+  choice: CompetitionChoice,
+): Promise<{ general: Place; league: LeaguePlace | null }> {
   const nightStart = parisLastNightStart();
-  // Classement général et classements des ligues en parallèle.
-  const generalPromise = Promise.all([getRanking(supabase), getRankingUntil(supabase, nightStart)]).then(
-    // Tous les joueurs inscrits, comme dans l'appli (ceux à 0 point
-    // partagent la dernière place).
-    ([now, before]) => place(rankOf(before, userId), rankOf(now, userId), now.length),
-  );
-  const leaguesPromise = leaguesOf(supabase, [userId]).then(async (leagues) => {
-    const mine = leagues.filter((l) => l.memberIds.includes(userId));
-    const [after, earlier] = await Promise.all([
-      snapshotLeagues(supabase, mine),
-      snapshotLeagues(supabase, mine, nightStart),
+  const place = (now: PlayerPoints[], before: PlayerPoints[]): Place => {
+    const rankIn = (players: PlayerPoints[]) => {
+      const mine = placePlayers(players, "total", choice).find((p) => p.player.id === userId);
+      return mine && mine.points > 0 ? mine.rank : null;
+    };
+    const [rank, old] = [rankIn(now), rankIn(before)];
+    return { rank, total: now.length, change: rank && old ? old - rank : 0 };
+  };
+
+  const generalPromise = Promise.all([loadSeasonPoints(supabase), loadSeasonPoints(supabase, nightStart)]);
+  const leaguesPromise = leaguesWithMembers(supabase, userId).then(async (leagues) => {
+    const [now, before] = await Promise.all([
+      loadLeaguesPoints(supabase, leagues),
+      loadLeaguesPoints(supabase, leagues, nightStart),
     ]);
-    const out: LeaguePlace[] = [];
-    for (const league of mine) {
-      const a = after.get(league.id);
-      const b = earlier.get(league.id);
-      if (!a || !b) continue;
-      const competition = mainCompetition(a, userId);
-      const p = place(
-        rankOf(b[competition].ranking, userId),
-        rankOf(a[competition].ranking, userId),
-        a[competition].ranking.length,
-      );
-      if (p) out.push({ ...p, id: league.id, name: league.name });
-    }
-    return out.sort((x, y) => x.rank - y.rank);
+    return leagues.map(({ id, name }, i) => ({ id, name, ...place(now[i], before[i]) }));
   });
   const [general, leagues] = await Promise.all([generalPromise, leaguesPromise]);
-  return { general, leagues };
+  // À place égale, la ligue la plus nombreuse.
+  const best = leagues.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.total - a.total);
+  return { general: place(...general), league: best.find((l) => l.total > 1) ?? best[0] ?? null };
 }
 
-export type Activity =
-  | { kind: "exact"; at: string; username: string; text: string; leagueId: string }
-  | { kind: "join"; at: string; username: string; text: string; leagueId: string };
+export type Activity = {
+  kind: "exact" | "join";
+  at: string;
+  userId: string;
+  username: string;
+  avatarUrl: string | null;
+  favorite: string | null;
+  // « Score exact MTL 4-2 CBJ », « A rejoint Les Givrés ».
+  text: string;
+  points: number | null;
+  leagueId: string;
+};
 
 const ACTIVITY_WINDOW_MS = 48 * 60 * 60 * 1000;
 
@@ -91,7 +94,7 @@ export async function loadFriendsActivity(supabase: SupabaseClient, userId: stri
   ]);
   const leagueName = new Map((leagues ?? []).map((l) => [l.id as string, l.name as string]));
 
-  const out: Activity[] = [];
+  const out: Omit<Activity, "avatarUrl" | "favorite">[] = [];
   const seenExact = new Set<string>();
   for (const row of (messages ?? []) as unknown as (Parameters<typeof toChatMessage>[0] & { league_id: string })[]) {
     const message = toChatMessage(row);
@@ -104,47 +107,50 @@ export async function loadFriendsActivity(supabase: SupabaseClient, userId: stri
     out.push({
       kind: "exact",
       at: message.createdAt,
+      userId: message.userId,
       username: message.username,
-      text: `a trouvé le score exact ${e.homeAbbrev} ${e.homeScore}-${e.awayScore} ${e.awayAbbrev} (+${e.points} pts)`,
+      text: `Score exact, ${e.homeAbbrev} ${e.homeScore}-${e.awayScore} ${e.awayAbbrev}`,
+      points: e.points,
       leagueId: row.league_id,
     });
   }
-  const joinRows = (joins ?? []) as { league_id: string; user_id: string; joined_at: string }[];
-  const { data: profiles } = joinRows.length
-    ? await supabase.from("profiles").select("id, username").in("id", [...new Set(joinRows.map((r) => r.user_id))])
-    : { data: [] };
-  const username = new Map((profiles ?? []).map((p) => [p.id as string, p.username as string]));
-  for (const row of joinRows) {
+  for (const row of (joins ?? []) as { league_id: string; user_id: string; joined_at: string }[]) {
     out.push({
       kind: "join",
       at: row.joined_at,
-      username: username.get(row.user_id) ?? "Un joueur",
-      text: `a rejoint « ${leagueName.get(row.league_id) ?? "ta ligue"} »`,
+      userId: row.user_id,
+      username: "Un joueur",
+      text: `A rejoint ${leagueName.get(row.league_id) ?? "ta ligue"}`,
+      points: null,
       leagueId: row.league_id,
     });
   }
-  return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 5);
+  const latest = out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 5);
+  if (latest.length === 0) return [];
+
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select("id, username, avatar_url, favorite_team")
+    .in("id", [...new Set(latest.map((a) => a.userId))]);
+  const profileOf = new Map((profiles ?? []).map((p) => [p.id as string, p]));
+  return latest.map((a) => {
+    const profile = profileOf.get(a.userId);
+    return {
+      ...a,
+      username: (profile?.username as string | undefined) ?? a.username,
+      avatarUrl: (profile?.avatar_url as string | null | undefined) ?? null,
+      favorite: (profile?.favorite_team as string | null | undefined) ?? null,
+    };
+  });
 }
 
-// Soirées jouées d'affilée (jusqu'à la dernière) avec au moins un bon
-// prono. Les soirs sans prono ne cassent pas la série ; une soirée jouée
-// sans aucun bon prono, si. La soirée en cours ne compte que si elle a déjà
-// un bon prono.
-export function goodStreak(stats: Record<string, DayStat>, today: string): number {
-  const days = Object.keys(stats)
-    .filter((d) => d < today || (d === today && stats[d].good > 0))
-    .filter((d) => stats[d].graded > 0)
+// Ma dernière soirée jouée et notée, pour le chiffre « Hier soir ».
+export function lastEvening(stats: Record<string, DayStat>, today: string, now: Date) {
+  const day = Object.keys(stats)
+    .filter((d) => d < today && stats[d].graded > 0)
     .sort()
-    .reverse();
-  let streak = 0;
-  for (const d of days) {
-    if (stats[d].good === 0) break;
-    streak += 1;
-  }
-  return streak;
-}
-
-// Dernière soirée terminée (la veille du jour de match en cours).
-export function lastNight(today: string): string {
-  return addDays(today, -1);
+    .at(-1);
+  if (!day) return null;
+  const { points, good, graded } = stats[day];
+  return { label: eveningTitle(day, now), day, points, good, graded };
 }

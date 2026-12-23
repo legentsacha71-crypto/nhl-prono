@@ -22,7 +22,10 @@ async function lockedStartTime(
   return (formData.get("startTimeUTC") as string | null) ?? null;
 }
 
-export async function submitPrediction(formData: FormData) {
+// Enregistre un prono et renvoie l'heure d'enregistrement. La page n'est pas
+// recalculée à chaque prono : le téléphone affiche déjà son choix (voir
+// picks.ts), et le calendrier, les stats et les potes n'ont pas bougé.
+export async function submitPrediction(formData: FormData): Promise<string> {
   const gameId = Number(formData.get("gameId"));
   const awayScore = Number(formData.get("awayScore"));
   const homeScore = Number(formData.get("homeScore"));
@@ -58,6 +61,7 @@ export async function submitPrediction(formData: FormData) {
   // l'upsert échoue systématiquement avec "no unique or exclusion
   // constraint matching the ON CONFLICT specification" (même sur un tout
   // premier pronostic, avant même un vrai conflit).
+  const savedAt = new Date().toISOString();
   const { error } = await supabase.from("predictions").upsert(
     {
       user_id: user.id,
@@ -66,7 +70,7 @@ export async function submitPrediction(formData: FormData) {
       away_score: awayScore,
       home_score: homeScore,
       game_start_time: startTimeUTC,
-      updated_at: new Date().toISOString(),
+      updated_at: savedAt,
     },
     { onConflict: "user_id,game_id,competition" },
   );
@@ -75,7 +79,7 @@ export async function submitPrediction(formData: FormData) {
     throw new Error(error.message);
   }
 
-  revalidatePath("/matches");
+  return savedAt;
 }
 
 // Boost x2 : réservé aux membres Premium (profiles.is_premium), un seul

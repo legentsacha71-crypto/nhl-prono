@@ -1,170 +1,88 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Plus } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
 import { getCurrentUser } from "@/utils/supabase/user";
-import { getRanking } from "@/lib/ranking";
-import { respondToFriendRequest, removeFriend } from "@/app/profil/actions";
-import TopBar from "@/components/TopBar";
+import PendingLink from "@/components/PendingLink";
+import Screen, { ScreenTitle } from "@/components/Screen";
+import Finder from "@/components/friends/Finder";
+import Request from "@/components/friends/Request";
+import LeagueStage, { freeSpot, SPOT } from "@/components/leagues/LeagueStage";
+import Race from "@/components/ranking/Race";
+import { readChoice } from "@/lib/competitionChoice.server";
+import { loadFriendships } from "@/lib/friends";
+import { loadPlayerPoints } from "@/lib/ranking";
 import { getUnreadCount } from "@/lib/unreadCount";
-import RankAvatar from "@/components/RankAvatar";
-import SubmitButton from "@/components/SubmitButton";
-import FriendRequestActions from "@/components/FriendRequestActions";
-import FriendSearch, { type FriendRelation } from "@/components/FriendSearch";
-import PageTitle from "@/components/PageTitle";
-import { formatPoints } from "@/lib/formatPoints";
-
-type Profile = { username: string; avatar_url: string | null } | null;
-
-type FriendshipRow = {
-  id: string;
-  status: string;
-  requester_id: string;
-  addressee_id: string;
-  requester: Profile;
-  addressee: Profile;
-};
 
 // Mes amis (icône en haut de l'écran) : chercher et ajouter un joueur,
-// répondre aux demandes reçues, et le classement entre amis.
+// répondre aux demandes reçues, et la course entre amis. On retire un ami
+// depuis sa page.
 export default async function FriendsPage() {
   void getUnreadCount();
-  const supabase = await createClient();
-  const user = await getCurrentUser();
-
+  const [supabase, user, choice] = await Promise.all([createClient(), getCurrentUser(), readChoice()]);
   if (!user) redirect("/login");
 
-  const { data } = await supabase
-    .from("friendships")
-    .select(
-      "id, status, requester_id, addressee_id, requester:profiles!friendships_requester_id_fkey(username, avatar_url), addressee:profiles!friendships_addressee_id_fkey(username, avatar_url)",
-    )
-    .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`);
-  const rows = (data ?? []) as unknown as FriendshipRow[];
-
-  const relations: Record<string, FriendRelation> = {};
-  const friendshipByFriend = new Map<string, string>();
-  for (const f of rows) {
-    const mine = f.requester_id === user.id;
-    const other = mine ? f.addressee_id : f.requester_id;
-    if (f.status === "accepted") {
-      relations[other] = "friend";
-      friendshipByFriend.set(other, f.id);
-    } else {
-      relations[other] = mine ? "sent" : "received";
-    }
-  }
-
-  const incoming = rows.filter((f) => f.status === "pending" && f.addressee_id === user.id);
-  const outgoing = rows.filter((f) => f.status === "pending" && f.requester_id === user.id);
-  const friendIds = [...friendshipByFriend.keys()];
-
-  // Classement entre amis (points de la saison), le joueur compris.
-  const ranking = friendIds.length > 0 ? await getRanking(supabase, [user.id, ...friendIds]) : [];
+  const links = await loadFriendships(supabase, user.id);
+  const ids = Object.keys(links);
+  // Tous ceux avec qui j'ai un lien, demandes comprises, et moi.
+  const { players } = await loadPlayerPoints(supabase, { userIds: [user.id, ...ids] });
+  const with_ = (relation: string) => players.filter((p) => links[p.id]?.relation === relation);
+  const me = players.find((p) => p.id === user.id);
+  const friends = with_("friend");
+  const received = with_("received");
+  const waiting = with_("sent").map((p) => p.name);
 
   return (
-    <div className="min-h-screen p-6 pt-28 pb-24">
-      <TopBar />
-      <div className="mx-auto w-full max-w-md space-y-6">
-        <PageTitle lead="Mes" accent="amis" />
-
-        <section className="space-y-2">
-          <h2 className="px-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-neutral-500">Ajouter un ami</h2>
-          <FriendSearch relations={relations} />
-        </section>
-
-        {incoming.length > 0 && (
-          <section className="space-y-2">
-            <h2 className="px-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-neutral-500">
-              Demandes reçues
-            </h2>
-            {incoming.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center gap-3 rounded-2xl border border-sky-800/60 bg-sky-950/50 p-3"
-              >
-                <RankAvatar
-                  avatarUrl={r.requester?.avatar_url ?? null}
-                  username={r.requester?.username ?? "?"}
-                  size={36}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-sky-100">
-                    {r.requester?.username ?? "?"}
-                  </span>
-                  <span className="block text-xs text-sky-300/80">veut être ton ami</span>
-                </span>
-                <FriendRequestActions friendshipId={r.id} respondToFriendRequest={respondToFriendRequest} />
-              </div>
-            ))}
-          </section>
-        )}
-
-        <section className="space-y-2">
-          <h2 className="px-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-neutral-500">
-            {friendIds.length > 0 ? "Classement entre amis" : "Tes amis"}
-          </h2>
-          {friendIds.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-neutral-700 bg-neutral-900 p-5 text-center text-sm text-neutral-400">
-              Pas encore d&apos;amis ici. Cherche leur pseudo juste au-dessus pour les ajouter.
-            </p>
-          ) : (
-            <ol className="divide-y divide-neutral-800 overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900">
-              {ranking.map((entry, index) => {
-                const isMe = entry.userId === user.id;
-                const friendshipId = friendshipByFriend.get(entry.userId);
-                return (
-                  <li
-                    key={entry.userId}
-                    className={`flex items-center gap-3 px-3.5 py-2.5 ${isMe ? "bg-sky-500/10" : ""}`}
-                  >
-                    <span className="w-5 text-center font-display text-base text-neutral-500">{index + 1}</span>
-                    <Link
-                      href={isMe ? "/profil" : `/profil/${entry.userId}`}
-                      prefetch={false}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 transition-opacity active:opacity-70"
-                    >
-                      <RankAvatar
-                        avatarUrl={entry.avatarUrl}
-                        username={entry.username}
-                        points={entry.totalPoints}
-                        size={36}
-                      />
-                      <span className="truncate text-sm font-medium text-neutral-100">{entry.username}</span>
-                      {isMe && (
-                        <span className="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-400">
-                          Toi
-                        </span>
-                      )}
-                    </Link>
-                    <span className="font-display text-lg tracking-wide text-sky-400">{formatPoints(entry.totalPoints)}</span>
-                    {/* Colonne de largeur fixe : les points restent alignés sur la
-                        ligne du joueur, qui n'a pas de bouton Retirer. */}
-                    <span className="flex w-11 justify-end">
-                      {friendshipId && (
-                        <form action={removeFriend}>
-                          <input type="hidden" name="friendshipId" value={friendshipId} />
-                          <SubmitButton className="text-[11px] text-neutral-600 transition-colors hover:text-red-400 active:scale-[0.97]">
-                            Retirer
-                          </SubmitButton>
-                        </form>
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          {outgoing.length > 0 && (
-            <p className="px-1 text-xs text-neutral-500">
-              En attente de réponse :{" "}
-              {outgoing
-                .map((r) => r.addressee?.username)
-                .filter(Boolean)
-                .join(", ")}
-            </p>
-          )}
-        </section>
+    <Screen>
+      <div className="relative z-[1]">
+        <ScreenTitle>Mes amis</ScreenTitle>
+        <Finder links={links} />
       </div>
-    </div>
+      {received.length > 0 && (
+        <ul aria-label="Demandes reçues" className="mx-3 mb-4 mt-3 space-y-2.5">
+          {received.map((p) => (
+            <li key={p.id}>
+              <Request friendshipId={links[p.id].id} player={p} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {waiting.length > 0 && (
+        <p className="mx-4 mb-3 mt-2.5 text-[15px] leading-5 text-mute">Pas encore de réponse&nbsp;: {listOf(waiting)}</p>
+      )}
+      {friends.length > 0 && me ? (
+        <Race players={[me, ...friends]} me={user.id} choice={choice} since="cette saison" />
+      ) : (
+        <>
+          <LeagueStage me={me ?? { name: "?", avatarUrl: null, favorite: null }}>
+            {([1, 2] as const).map((step) => {
+              const spot = freeSpot(step);
+              return (
+                // Toucher une place vide ouvre la recherche.
+                <label key={step} htmlFor="chercher-un-ami" className={spot.className} style={spot.style}>
+                  <span className="sr-only">Chercher un ami</span>
+                  <span className={SPOT}>
+                    <Plus size={26} strokeWidth={2.6} aria-hidden="true" />
+                  </span>
+                </label>
+              );
+            })}
+          </LeagueStage>
+          <div className="px-4 pt-[22px] text-center">
+            <h2 className="font-poster text-[25px] leading-[31px]">Il manque tes potes</h2>
+            <p className="mx-1.5 mb-6 mt-2 text-[17px] leading-[23px] text-soft">
+              Cherche leur pseudo en haut de la page. Pas encore inscrits&nbsp;? Crée une ligue et envoie-leur le lien.
+            </p>
+            <PendingLink href="/leagues" className="btn-soft tap">
+              Créer une ligue
+            </PendingLink>
+          </div>
+        </>
+      )}
+    </Screen>
   );
+}
+
+// « A », « A et B », « A, B et C ».
+function listOf(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} et ${names.at(-1)}` : names[0];
 }

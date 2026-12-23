@@ -3,19 +3,25 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { authErrorText } from "@/lib/authErrors";
 import { USERNAME_MAX, USERNAME_MIN, escapeLike } from "@/lib/username";
 
-export async function login(formData: FormData) {
+// Ce qui revient au formulaire : l'erreur, et ce qui était déjà tapé (sauf le
+// mot de passe).
+export type LoginState = { error?: string; email?: string };
+export type SignupState = LoginState & {
+  username?: string;
+  // Compte créé : adresse où le lien d'activation est parti.
+  sentTo?: string;
+};
+
+export async function login(_: LoginState, formData: FormData): Promise<LoginState> {
+  const email = String(formData.get("email") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+
   const supabase = await createClient();
-
-  const email = formData.get("email") as string;
-  const password = formData.get("password") as string;
-
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-
-  if (error) {
-    redirect(`/login?error=${encodeURIComponent(error.message)}`);
-  }
+  if (error) return { error: authErrorText(error), email };
 
   // Pas encore un seul prono (souvent : première connexion après
   // l'inscription) : écran de bienvenue qui l'amène vers les matchs.
@@ -27,21 +33,14 @@ export async function login(formData: FormData) {
   redirect(count === 0 ? "/bienvenue" : "/");
 }
 
-export async function signup(formData: FormData) {
-  const supabase = await createClient();
+export async function signup(_: SignupState, formData: FormData): Promise<SignupState> {
+  const email = String(formData.get("email") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+  const username = String(formData.get("username") ?? "").trim();
+  const refuse = (error: string): SignupState => ({ error, email, username });
 
-  const email = formData.get("email") as string;
-  const password = formData.get("password") as string;
-  const username = (formData.get("username") as string)?.trim();
-
-  if (
-    !username ||
-    username.length < USERNAME_MIN ||
-    username.length > USERNAME_MAX
-  ) {
-    redirect(
-      `/signup?error=${encodeURIComponent(`Le pseudo doit faire entre ${USERNAME_MIN} et ${USERNAME_MAX} caractères.`)}`,
-    );
+  if (username.length < USERNAME_MIN || username.length > USERNAME_MAX) {
+    return refuse(`Le pseudo doit faire entre ${USERNAME_MIN} et ${USERNAME_MAX} caractères.`);
   }
 
   // La contrainte d'unicité en base est sensible à la casse : sans ce
@@ -55,23 +54,15 @@ export async function signup(formData: FormData) {
     .select("id")
     .ilike("username", escapeLike(username))
     .limit(1);
+  if (taken && taken.length > 0) return refuse("Ce pseudo est déjà pris, choisis-en un autre.");
 
-  if (taken && taken.length > 0) {
-    redirect(
-      `/signup?error=${encodeURIComponent("Ce pseudo est déjà pris, choisis-en un autre.")}`,
-    );
-  }
-
+  const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({ email, password });
-
-  if (error) {
-    redirect(`/signup?error=${encodeURIComponent(error.message)}`);
-  }
-
-  if (!data.user) {
-    redirect(
-      `/signup?error=${encodeURIComponent("Erreur lors de la création du compte.")}`,
-    );
+  if (error) return refuse(authErrorText(error));
+  // Adresse déjà inscrite : Supabase ne le dit pas, mais renvoie un compte
+  // sans identité.
+  if (!data.user || data.user.identities?.length === 0) {
+    return refuse("Impossible de créer ce compte. Tu en as peut-être déjà un\u00a0: essaie de te connecter.");
   }
 
   // À ce stade, si la confirmation par email est activée, il n'y a pas encore
@@ -80,17 +71,17 @@ export async function signup(formData: FormData) {
   const { error: profileError } = await admin
     .from("profiles")
     .insert({ id: data.user.id, username });
-
   if (profileError) {
     await admin.auth.admin.deleteUser(data.user.id);
-    const message =
+    return refuse(
       profileError.code === "23505"
         ? "Ce pseudo est déjà pris, choisis-en un autre."
-        : "Erreur lors de la création du profil.";
-    redirect(`/signup?error=${encodeURIComponent(message)}`);
+        : "Ça n’a pas marché, réessaie dans un instant.",
+    );
   }
 
-  redirect("/login?message=Vérifie tes emails pour confirmer ton compte.");
+  if (data.session) redirect("/bienvenue");
+  return { sentTo: email };
 }
 
 export async function signout() {

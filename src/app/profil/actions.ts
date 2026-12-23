@@ -2,19 +2,26 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { STANLEY_CUP_CANDIDATES } from "@/lib/nhlStanleyCup";
 import { TOP_SCORER_CANDIDATES } from "@/lib/nhlScorers";
 import { sendPushToUser } from "@/lib/push";
 import { decodeFavoriteTeam, isValidFavoriteTeam } from "@/lib/favoriteTeam";
+import { isPlayerId } from "@/lib/friends";
 import { USERNAME_MAX, USERNAME_MIN, escapeLike } from "@/lib/username";
 
-export async function updateFavoriteTeam(favoriteTeam: string | null) {
+// Toutes les actions de cette page renvoient l'erreur au lieu de la lancer :
+// en production, Next.js masque le message d'une erreur lancée par une Server
+// Action, et le joueur ne saurait pas ce qui ne va pas.
+const FAILED = "Une erreur est survenue, réessaie plus tard.";
+
+export async function updateFavoriteTeam(favoriteTeam: string | null): Promise<{ error?: string }> {
   if (favoriteTeam) {
     const decoded = decodeFavoriteTeam(favoriteTeam);
     if (!decoded || !isValidFavoriteTeam(decoded.league, decoded.abbrev)) {
-      throw new Error("Équipe invalide.");
+      return { error: "Équipe introuvable." };
     }
   }
 
@@ -22,24 +29,21 @@ export async function updateFavoriteTeam(favoriteTeam: string | null) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (!user) {
-    throw new Error("Non connecté.");
-  }
+  if (!user) return { error: "Reconnecte-toi pour choisir ton équipe." };
 
   const { error } = await supabase
     .from("profiles")
     .update({ favorite_team: favoriteTeam || null })
     .eq("id", user.id);
-
   if (error) {
-    throw new Error(error.message);
+    console.error("Équipe préférée :", error.message);
+    return { error: FAILED };
   }
 
   revalidatePath("/profil");
+  return {};
 }
 
-// Retourne l'erreur au lieu de la lancer (message masqué en production sinon).
 // La contrainte d'unicité en base est sensible à la casse ("Sacha" et "sacha"
 // coexistent déjà) : on vérifie donc aussi sans tenir compte des majuscules,
 // pour ne pas créer de sosies dans le classement et la recherche d'amis.
@@ -60,7 +64,7 @@ export async function updateUsername(
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return { error: "Non connecté." };
+    return { error: "Ta session a expiré\u00a0: reconnecte-toi." };
   }
 
   const { data: taken } = await supabase
@@ -95,9 +99,6 @@ export async function updateUsername(
 const ALLOWED_AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_AVATAR_SIZE = 3 * 1024 * 1024; // 3 Mo
 
-// Retourne l'erreur au lieu de la lancer : en production Next.js masque le
-// message d'une erreur lancée par une Server Action, et le joueur ne saurait
-// jamais pourquoi sa photo est refusée.
 export async function uploadAvatar(formData: FormData): Promise<{ error?: string }> {
   const file = formData.get("avatar") as File | null;
 
@@ -119,7 +120,7 @@ export async function uploadAvatar(formData: FormData): Promise<{ error?: string
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return { error: "Non connecté." };
+    return { error: "Ta session a expiré\u00a0: reconnecte-toi." };
   }
 
   const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
@@ -130,7 +131,8 @@ export async function uploadAvatar(formData: FormData): Promise<{ error?: string
     .upload(path, file, { upsert: true, contentType: file.type });
 
   if (uploadError) {
-    return { error: uploadError.message };
+    console.error("Photo de profil :", uploadError.message);
+    return { error: FAILED };
   }
 
   const {
@@ -143,39 +145,31 @@ export async function uploadAvatar(formData: FormData): Promise<{ error?: string
     .eq("id", user.id);
 
   if (updateError) {
-    return { error: updateError.message };
+    console.error("Photo de profil :", updateError.message);
+    return { error: FAILED };
   }
 
   revalidatePath("/profil");
   return {};
 }
 
-export async function submitStanleyCupPick(teamAbbrev: string) {
-  if (
-    !teamAbbrev ||
-    !STANLEY_CUP_CANDIDATES.some((c) => c.abbrev === teamAbbrev)
-  ) {
-    throw new Error("Équipe invalide.");
-  }
+const LOCKED = "Trop tard, les choix sont bloqués.";
+
+export async function submitStanleyCupPick(teamAbbrev: string): Promise<{ error?: string }> {
+  if (!STANLEY_CUP_CANDIDATES.some((c) => c.abbrev === teamAbbrev)) return { error: "Équipe introuvable." };
 
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (!user) {
-    throw new Error("Non connecté.");
-  }
+  if (!user) return { error: "Reconnecte-toi pour choisir." };
 
   const { data: season } = await supabase
     .from("stanley_cup_season")
     .select("lock_at, winner_team")
     .eq("id", 1)
     .single();
-
-  if (!season || season.winner_team || new Date(season.lock_at) <= new Date()) {
-    throw new Error("Les pronostics coupe Stanley sont verrouillés.");
-  }
+  if (!season || season.winner_team || new Date(season.lock_at) <= new Date()) return { error: LOCKED };
 
   const { error } = await supabase.from("stanley_cup_picks").upsert(
     {
@@ -185,44 +179,30 @@ export async function submitStanleyCupPick(teamAbbrev: string) {
     },
     { onConflict: "user_id" },
   );
-
   if (error) {
-    throw new Error(error.message);
+    console.error("Pari Coupe Stanley :", error.message);
+    return { error: FAILED };
   }
 
   revalidatePath("/profil");
+  return {};
 }
 
-export async function submitTopScorerPick(playerName: string) {
-  if (
-    !playerName ||
-    !TOP_SCORER_CANDIDATES.some((c) => c.name === playerName)
-  ) {
-    throw new Error("Joueur invalide.");
-  }
+export async function submitTopScorerPick(playerName: string): Promise<{ error?: string }> {
+  if (!TOP_SCORER_CANDIDATES.some((c) => c.name === playerName)) return { error: "Joueur introuvable." };
 
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (!user) {
-    throw new Error("Non connecté.");
-  }
+  if (!user) return { error: "Reconnecte-toi pour choisir." };
 
   const { data: season } = await supabase
     .from("top_scorer_season")
     .select("lock_at, winner_player")
     .eq("id", 1)
     .single();
-
-  if (
-    !season ||
-    season.winner_player ||
-    new Date(season.lock_at) <= new Date()
-  ) {
-    throw new Error("Les pronostics meilleur buteur sont verrouillés.");
-  }
+  if (!season || season.winner_player || new Date(season.lock_at) <= new Date()) return { error: LOCKED };
 
   const { error } = await supabase.from("top_scorer_picks").upsert(
     {
@@ -232,231 +212,137 @@ export async function submitTopScorerPick(playerName: string) {
     },
     { onConflict: "user_id" },
   );
-
   if (error) {
-    throw new Error(error.message);
+    console.error("Pari meilleur buteur :", error.message);
+    return { error: FAILED };
   }
 
   revalidatePath("/profil");
+  return {};
 }
 
-export async function sendFriendRequest(formData: FormData) {
-  const username = (formData.get("username") as string)?.trim();
-  if (!username) {
-    throw new Error("Pseudo requis.");
+// Notification dans l'appli et sur le téléphone, envoyée une fois la réponse
+// partie. C'est un « bonus » : si elle échoue, la demande ou l'amitié, déjà
+// enregistrée, ne doit pas échouer.
+async function notifyFriend(userId: string, title: string, message: string) {
+  try {
+    await createAdminClient().from("notifications").insert({ user_id: userId, message });
+  } catch (error) {
+    console.error("Échec de l'envoi de la notification d'ami :", error);
   }
+  try {
+    await sendPushToUser(userId, { title, body: message, url: "/amis" }, "friends");
+  } catch (error) {
+    console.error("Échec de l'envoi du push d'ami :", error);
+  }
+}
 
+export async function sendFriendRequest(playerId: string): Promise<{ error?: string }> {
+  if (!isPlayerId(playerId)) return { error: "Joueur introuvable." };
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  if (!user) return { error: "Reconnecte-toi pour ajouter un ami." };
+  if (playerId === user.id) return { error: "Tu ne peux pas t’ajouter toi-même." };
 
-  if (!user) {
-    throw new Error("Non connecté.");
-  }
-
-  // Tout le corps de la fonction est enveloppé dans un try/catch : n'importe
-  // quelle erreur inattendue (pas seulement celles qu'on anticipe) doit
-  // toujours ressortir comme une vraie Error avec un message exploitable
-  // côté client, plutôt que de risquer un rejet non standard qui échapperait
-  // au try/catch de FriendSearch et ferait planter toute la page.
-  try {
-    const { data: target } = await supabase
-      .from("profiles")
-      .select("id, username")
-      .ilike("username", username)
-      .maybeSingle();
-
-    if (!target) {
-      throw new Error("Aucun joueur avec ce pseudo.");
-    }
-    if (target.id === user.id) {
-      throw new Error("Tu ne peux pas t'ajouter toi-même.");
-    }
-
-    const { data: existing } = await supabase
+  const [{ data: target }, { data: existing }, { data: myProfile }] = await Promise.all([
+    supabase.from("profiles").select("id").eq("id", playerId).maybeSingle(),
+    supabase
       .from("friendships")
       .select("id, status")
       .or(
-        `and(requester_id.eq.${user.id},addressee_id.eq.${target.id}),and(requester_id.eq.${target.id},addressee_id.eq.${user.id})`,
+        `and(requester_id.eq.${user.id},addressee_id.eq.${playerId}),and(requester_id.eq.${playerId},addressee_id.eq.${user.id})`,
       )
-      .maybeSingle();
-
-    if (existing) {
-      throw new Error(
-        existing.status === "accepted"
-          ? "Vous êtes déjà amis."
-          : "Une demande est déjà en attente.",
-      );
-    }
-
-    const { error } = await supabase.from("friendships").insert({
-      requester_id: user.id,
-      addressee_id: target.id,
-    });
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    const { data: myProfile } = await supabase
-      .from("profiles")
-      .select("username")
-      .eq("id", user.id)
-      .single();
-
-    // La notification (in-app + push) est un "bonus" : si la clé admin est
-    // mal configurée ou que l'insertion/l'envoi échoue pour une raison
-    // quelconque, ça ne doit surtout pas faire planter la demande d'ami
-    // elle-même (déjà enregistrée à ce stade). On isole donc ces appels
-    // dans leur propre try/catch.
-    const requesterName = myProfile?.username ?? "Un joueur";
-    try {
-      const admin = createAdminClient();
-      await admin.from("notifications").insert({
-        user_id: target.id,
-        message: `${requesterName} t'a envoyé une demande d'ami.`,
-      });
-    } catch (notifError) {
-      console.error(
-        "Échec de l'envoi de la notification d'ami :",
-        notifError,
-      );
-    }
-    try {
-      await sendPushToUser(target.id, {
-        title: "Nouvelle demande d'ami",
-        body: `${requesterName} t'a envoyé une demande d'ami.`,
-        url: "/amis",
-      }, "friends");
-    } catch (pushError) {
-      console.error("Échec de l'envoi du push de demande d'ami :", pushError);
-    }
-  } catch (err) {
-    if (err instanceof Error) {
-      throw err;
-    }
-    console.error("Erreur inattendue dans sendFriendRequest :", err);
-    throw new Error("Une erreur est survenue, réessaie plus tard.");
+      .maybeSingle(),
+    supabase.from("profiles").select("username").eq("id", user.id).single(),
+  ]);
+  if (!target) return { error: "Joueur introuvable." };
+  if (existing) {
+    return { error: existing.status === "accepted" ? "Vous êtes déjà amis." : "Une demande est déjà en attente." };
   }
 
+  const { error } = await supabase.from("friendships").insert({ requester_id: user.id, addressee_id: playerId });
+  if (error) {
+    console.error("Demande d'ami :", error.message);
+    return { error: FAILED };
+  }
+
+  const name = myProfile?.username ?? "Un joueur";
+  after(() => notifyFriend(playerId, "Nouvelle demande d'ami", `${name} t'a envoyé une demande d'ami.`));
+
   revalidatePath("/amis");
-  revalidatePath("/profil");
+  revalidatePath("/profil/[id]", "page");
+  return {};
 }
 
-export async function respondToFriendRequest(formData: FormData) {
-  const friendshipId = formData.get("friendshipId") as string;
-  const action = formData.get("action") as string;
-
+export async function respondToFriendRequest(friendshipId: string, accept: boolean): Promise<{ error?: string }> {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (!user) {
-    throw new Error("Non connecté.");
-  }
+  if (!user) return { error: "Reconnecte-toi pour répondre." };
 
   const { data: friendship } = await supabase
     .from("friendships")
     .select("id, requester_id, addressee_id")
     .eq("id", friendshipId)
-    .single();
+    .maybeSingle();
+  if (!friendship || friendship.addressee_id !== user.id) return { error: "Cette demande n’existe plus." };
 
-  if (!friendship || friendship.addressee_id !== user.id) {
-    throw new Error("Demande introuvable.");
-  }
-
-  if (action === "accept") {
-    // Les deux requêtes sont indépendantes (l'update ne dépend pas du
-    // select) : on les lance en parallèle pour réduire la latence.
-    const [{ error: acceptError }, { data: myProfile }] = await Promise.all([
-      supabase
-        .from("friendships")
-        .update({ status: "accepted" })
-        .eq("id", friendshipId),
+  if (accept) {
+    // Indépendantes : en parallèle.
+    const [{ error }, { data: myProfile }] = await Promise.all([
+      supabase.from("friendships").update({ status: "accepted" }).eq("id", friendshipId),
       supabase.from("profiles").select("username").eq("id", user.id).single(),
     ]);
-
-    if (acceptError) {
-      throw new Error(acceptError.message);
+    if (error) {
+      console.error("Demande d'ami acceptée :", error.message);
+      return { error: FAILED };
     }
-
-    // Même logique : la notification (in-app + push) ne doit jamais faire
-    // planter l'acceptation de la demande, déjà actée en base à ce stade.
-    const accepterName = myProfile?.username ?? "Un joueur";
-    try {
-      const admin = createAdminClient();
-      await admin.from("notifications").insert({
-        user_id: friendship.requester_id,
-        message: `${accepterName} a accepté ta demande d'ami.`,
-      });
-    } catch (notifError) {
-      console.error("Échec de l'envoi de la notification d'ami :", notifError);
-    }
-    try {
-      await sendPushToUser(friendship.requester_id, {
-        title: "Demande d'ami acceptée",
-        body: `${accepterName} a accepté ta demande d'ami.`,
-        url: "/amis",
-      }, "friends");
-    } catch (pushError) {
-      console.error("Échec de l'envoi du push d'ami accepté :", pushError);
-    }
+    const name = myProfile?.username ?? "Un joueur";
+    after(() => notifyFriend(friendship.requester_id, "Demande d'ami acceptée", `${name} a accepté ta demande d'ami.`));
   } else {
-    const { error: declineError } = await supabase
-      .from("friendships")
-      .delete()
-      .eq("id", friendshipId);
-
-    if (declineError) {
-      throw new Error(declineError.message);
+    const { error } = await supabase.from("friendships").delete().eq("id", friendshipId);
+    if (error) {
+      console.error("Demande d'ami refusée :", error.message);
+      return { error: FAILED };
     }
   }
 
-  // Accessible depuis /amis et /notifications (voir FriendRequestActions) :
-  // on revalide les deux pour que la carte de demande disparaisse partout.
+  // Une demande se traite sur Mes amis, dans Notifications ou sur la page du
+  // joueur : elle doit disparaître partout.
   revalidatePath("/amis");
   revalidatePath("/notifications");
-  revalidatePath("/profil");
+  revalidatePath("/profil/[id]", "page");
+  return {};
 }
 
-export async function removeFriend(formData: FormData) {
-  const friendshipId = formData.get("friendshipId") as string;
-
+export async function removeFriend(friendshipId: string): Promise<{ error?: string }> {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (!user) {
-    throw new Error("Non connecté.");
-  }
+  if (!user) return { error: "Reconnecte-toi." };
 
   const { data: friendship } = await supabase
     .from("friendships")
     .select("id, requester_id, addressee_id")
     .eq("id", friendshipId)
-    .single();
-
-  if (
-    !friendship ||
-    (friendship.requester_id !== user.id && friendship.addressee_id !== user.id)
-  ) {
-    throw new Error("Amitié introuvable.");
+    .maybeSingle();
+  if (!friendship || (friendship.requester_id !== user.id && friendship.addressee_id !== user.id)) {
+    return { error: "Vous n’êtes déjà plus amis." };
   }
 
-  const { error: deleteError } = await supabase
-    .from("friendships")
-    .delete()
-    .eq("id", friendshipId);
-
-  if (deleteError) {
-    throw new Error(deleteError.message);
+  const { error } = await supabase.from("friendships").delete().eq("id", friendshipId);
+  if (error) {
+    console.error("Ami retiré :", error.message);
+    return { error: FAILED };
   }
 
   revalidatePath("/amis");
-  revalidatePath("/profil");
+  revalidatePath("/profil/[id]", "page");
+  return {};
 }
 
 // Suppression de compte (Guideline App Store 5.1.1(v) : l'app doit proposer

@@ -1,77 +1,73 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getLeagueCompetitionRankings, mainCompetition, type Competition } from "./ranking";
+import { loadLeaguesPoints } from "./ranking";
+import type { PlayerPoints } from "./playerPoints";
 import { lastMessagesByLeague, type ChatMessage } from "./leagueChat";
 
-// Les ligues d'un joueur avec de quoi les résumer en une carte : sa place
-// et le leader dans la compétition où il joue (NHL ou Ligue Magnus), et le
-// dernier message du chat (pages Ligues et Chat).
+// Les ligues d'un joueur, avec de quoi en dessiner l'affiche : tous ses
+// membres et leurs points, et le dernier message des autres dans le chat
+// (pages Ligues et Chat).
 export type MyLeague = {
   id: string;
   name: string;
-  memberCount: number;
-  competition: Competition;
-  // Joueurs classés dans cette compétition, et la place du joueur (0 s'il
-  // n'y joue pas).
-  playerCount: number;
-  myRank: number;
-  leader: { userId: string; username: string; points: number } | null;
+  // Jour de création : les points se comptent à partir de là.
+  createdAt: string;
+  players: PlayerPoints[];
   lastMessage: ChatMessage | null;
 };
 
-export async function getMyLeagues(supabase: SupabaseClient, userId: string): Promise<MyLeague[]> {
-  const { data: memberships } = await supabase
+// Les ligues d'un joueur et leurs membres, la plus récente d'abord : celle
+// qu'on vient de créer est en haut.
+export async function leaguesWithMembers(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<{ id: string; name: string; createdAt: string; memberIds: string[] }[]> {
+  const { data } = await supabase
     .from("league_members")
-    .select("leagues(id, name, created_at)")
+    .select("leagues(id, name, created_at, league_members(user_id))")
     .eq("user_id", userId);
+  type League = { id: string; name: string; created_at: string; league_members: { user_id: string }[] };
+  return (data ?? [])
+    .map((row) => row.leagues as unknown as League | null)
+    .filter((l): l is League => !!l)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .map((l) => ({
+      id: l.id,
+      name: l.name,
+      createdAt: l.created_at,
+      memberIds: l.league_members.map((m) => m.user_id),
+    }));
+}
 
-  type League = { id: string; name: string; created_at: string };
-  const leagues = (memberships ?? [])
-    .map((m) => m.leagues as unknown as League)
-    .filter((l): l is League => !!l);
+export async function getMyLeagues(supabase: SupabaseClient, userId: string): Promise<MyLeague[]> {
+  const leagues = await leaguesWithMembers(supabase, userId);
   if (leagues.length === 0) return [];
-
-  const leagueIds = leagues.map((l) => l.id);
-  // Une requête groupée pour les membres de toutes les ligues (pas une par
-  // ligue). Les points, eux, se calculent ligue par ligue : chacune ne
-  // compte que les matchs joués depuis sa création.
-  const { data: allMembers } = await supabase
-    .from("league_members")
-    .select("league_id, user_id")
-    .in("league_id", leagueIds);
-
-  const membersByLeague = new Map<string, string[]>();
-  for (const row of allMembers ?? []) {
-    const list = membersByLeague.get(row.league_id) ?? [];
-    list.push(row.user_id);
-    membersByLeague.set(row.league_id, list);
-  }
-  const [rankings, lastMessages] = await Promise.all([
-    Promise.all(
-      leagues.map((league) =>
-        getLeagueCompetitionRankings(
-          supabase,
-          membersByLeague.get(league.id) ?? [],
-          new Date(league.created_at),
-        ),
-      ),
+  const [players, lastMessages] = await Promise.all([
+    // Ligue par ligue : chacune ne compte que les matchs joués depuis sa
+    // création.
+    loadLeaguesPoints(supabase, leagues),
+    lastMessagesByLeague(
+      supabase,
+      leagues.map((l) => l.id),
+      userId,
     ),
-    lastMessagesByLeague(supabase, leagueIds, userId),
   ]);
+  return leagues.map(({ id, name, createdAt }, i) => ({
+    id,
+    name,
+    createdAt,
+    players: players[i],
+    lastMessage: lastMessages.get(id) ?? null,
+  }));
+}
 
-  return leagues.map((league, i) => {
-    const competition = mainCompetition(rankings[i], userId);
-    // Classement déjà trié par points décroissants.
-    const ranking = rankings[i][competition].ranking;
-    const leader = ranking[0];
-    return {
-      id: league.id,
-      name: league.name,
-      memberCount: (membersByLeague.get(league.id) ?? []).length,
-      competition,
-      playerCount: ranking.length,
-      myRank: ranking.findIndex((entry) => entry.userId === userId) + 1,
-      leader: leader ? { userId: leader.userId, username: leader.username, points: leader.totalPoints } : null,
-      lastMessage: lastMessages.get(league.id) ?? null,
-    };
-  });
+const dayFormat = (month: "long" | "short") =>
+  new Intl.DateTimeFormat("fr-FR", { day: "numeric", month, timeZone: "Europe/Paris" });
+const DAY = { long: dayFormat("long"), short: dayFormat("short") };
+
+// « depuis le 14 octobre » (ou « 14 oct. »), « depuis aujourd'hui » pour une
+// ligue toute neuve.
+export function sinceLabel(createdAt: string, month: "long" | "short" = "long"): string {
+  const day = DAY[month].format(new Date(createdAt));
+  if (day === DAY[month].format(new Date())) return "depuis aujourd’hui";
+  return `depuis le ${day.replace(/^1 /, "1er ")}`;
 }

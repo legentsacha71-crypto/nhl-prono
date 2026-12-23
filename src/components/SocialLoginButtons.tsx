@@ -117,34 +117,37 @@ export default function SocialLoginButtons() {
     }
   }
 
-  const button =
-    "flex w-full items-center justify-center gap-2.5 rounded-xl py-3 text-sm font-semibold transition-transform active:scale-[0.98] disabled:opacity-60";
+  const button = "btn-soft tap w-full !grid-flow-col !justify-center gap-2.5 disabled:opacity-60";
 
   return (
-    <div className="space-y-3">
+    <div className="mb-4 space-y-3">
       {showApple && (
-        <button type="button" onClick={() => start("apple")} disabled={pending !== null} className={`${button} bg-white text-black`}>
+        <button
+          type="button"
+          onClick={() => start("apple")}
+          disabled={pending !== null}
+          className={`${button} !bg-none !bg-white !text-black`}
+        >
           <AppleLogo />
           {pending === "apple" ? "Connexion…" : "Continuer avec Apple"}
         </button>
       )}
       {showGoogle && (
-        <button
-          type="button"
-          onClick={() => start("google")}
-          disabled={pending !== null}
-          className={`${button} border border-neutral-700 bg-neutral-900 text-neutral-100`}
-        >
+        <button type="button" onClick={() => start("google")} disabled={pending !== null} className={button}>
           <GoogleLogo />
           {pending === "google" ? "Connexion…" : "Continuer avec Google"}
         </button>
       )}
-      {error && <p className="text-center text-xs text-red-400">{error}</p>}
-      <div className="flex items-center gap-3 text-xs text-neutral-500">
-        <span className="h-px flex-1 bg-neutral-800" />
-        ou avec ton email
-        <span className="h-px flex-1 bg-neutral-800" />
-      </div>
+      {error && (
+        <p role="alert" className="text-center text-base text-alert">
+          {error}
+        </p>
+      )}
+      <p className="flex items-center gap-3 pt-1 text-[15px] leading-5 text-mute">
+        <span aria-hidden="true" className="h-px flex-1 bg-line" />
+        ou avec ton e-mail
+        <span aria-hidden="true" className="h-px flex-1 bg-line" />
+      </p>
     </div>
   );
 }

@@ -15,7 +15,7 @@ const SIZES: Record<NonNullable<LogoProps["size"]>, string> = {
 export default function Logo({ size = "md", className = "" }: LogoProps) {
   return (
     <span
-      className={`inline-flex items-center gap-2 font-black italic tracking-tight text-neutral-100 ${SIZES[size]} ${className}`}
+      className={`font-bar inline-flex items-center gap-2 font-black italic tracking-tight text-neutral-100 ${SIZES[size]} ${className}`}
     >
       <span>La Nuit</span>
       {/* pr-2 : le texte est en italic + bg-clip-text, la boîte de clip du

@@ -5,8 +5,8 @@
 // NHL restent telles quelles (ex. "MTL"), pour une compatibilité totale avec
 // toutes les valeurs déjà enregistrées — updateFavoriteTeam n'a jusqu'ici
 // jamais accepté que des abréviations NHL.
-import { NHL_TEAMS, getTeamName } from "./nhlTeams";
-import { SELECTABLE_MAGNUS_TEAMS, getMagnusTeamName } from "./magnusTeams";
+import { NHL_TEAMS } from "./nhlTeams";
+import { SELECTABLE_MAGNUS_TEAMS } from "./magnusTeams";
 
 export type FavoriteTeamLeague = "nhl" | "magnus";
 
@@ -36,16 +36,4 @@ export function isValidFavoriteTeam(
   return league === "magnus"
     ? SELECTABLE_MAGNUS_TEAMS.some((t) => t.abbrev === abbrev)
     : NHL_TEAMS.some((t) => t.abbrev === abbrev);
-}
-
-export function getFavoriteTeamDisplay(
-  value: string | null | undefined,
-): { league: FavoriteTeamLeague; abbrev: string; name: string } | null {
-  const decoded = decodeFavoriteTeam(value);
-  if (!decoded) return null;
-  const name =
-    decoded.league === "magnus"
-      ? getMagnusTeamName(decoded.abbrev)
-      : getTeamName(decoded.abbrev);
-  return { ...decoded, name };
 }

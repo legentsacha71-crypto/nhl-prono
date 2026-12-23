@@ -1,4 +1,6 @@
 import { SupabaseClient } from "@supabase/supabase-js";
+import type { CompetitionChoice } from "./competitionChoice";
+import type { PlayerPoints } from "./playerPoints";
 import { parisWeekBounds, type WeekBounds } from "./rankingWeek";
 
 export type RankingEntry = {
@@ -6,15 +8,6 @@ export type RankingEntry = {
   username: string;
   avatarUrl: string | null;
   totalPoints: number;
-  // Points servant à choisir l'anneau de palier autour de l'avatar quand ils
-  // diffèrent des points affichés (classement de la semaine : l'anneau
-  // reflète le niveau général du joueur, pas ses points de la semaine).
-  ringPoints?: number;
-};
-
-export type LeagueRankings = {
-  nhl: RankingEntry[];
-  magnus: RankingEntry[];
 };
 
 type TotalsRow = {
@@ -49,12 +42,20 @@ async function fetchTotals(
 ): Promise<TotalsRow[]> {
   const week = range ?? (now ? parisWeekBounds(now, 0) : null);
   const lastWeek = !range && now ? parisWeekBounds(now, 1) : null;
-  const { data, error } = await supabase.rpc("ranking_totals", {
-    p_last_week_start: lastWeek?.start.toISOString() ?? null,
-    p_week_start: week?.start.toISOString() ?? null,
-    p_week_end: week?.end.toISOString() ?? null,
-    p_user_ids: userIds ?? null,
-  });
+  const { data, error } = await supabase.rpc(
+    "ranking_totals",
+    // Ce qui n'est pas donné vaut null dans la base.
+    {
+      p_last_week_start: lastWeek?.start.toISOString(),
+      p_week_start: week?.start.toISOString(),
+      p_week_end: week?.end.toISOString(),
+      p_user_ids: userIds,
+    },
+    // Simple lecture (GET) : plusieurs totaux partent ensemble. En POST, ils
+    // passent l'un après l'autre avec Node 26. Une très grande ligue reste en
+    // POST : ses membres ne tiendraient pas dans une adresse.
+    { get: (userIds?.length ?? 0) <= 100 },
+  );
   if (error) {
     console.error("ranking_totals :", error.message);
     return [];
@@ -62,42 +63,15 @@ async function fetchTotals(
   return (data ?? []) as TotalsRow[];
 }
 
-function toRanking(
-  rows: TotalsRow[],
-  points: (row: TotalsRow) => number,
-  ringPoints?: (row: TotalsRow) => number
-): RankingEntry[] {
+function toRanking(rows: TotalsRow[], points: (row: TotalsRow) => number): RankingEntry[] {
   return rows
     .map((row) => ({
       userId: row.user_id,
       username: row.username,
       avatarUrl: row.avatar_url ?? null,
       totalPoints: Number(points(row)),
-      ...(ringPoints ? { ringPoints: Number(ringPoints(row)) } : {}),
     }))
     .sort((a, b) => b.totalPoints - a.totalPoints);
-}
-
-// Total toutes compétitions confondues (profil, ligues, accueil).
-export async function getRanking(
-  supabase: SupabaseClient,
-  userIds?: string[]
-): Promise<RankingEntry[]> {
-  const rows = await fetchTotals(supabase, { userIds });
-  return toRanking(
-    rows,
-    (row) => Number(row.nhl_points) + Number(row.magnus_points)
-  );
-}
-
-// Classement général tel qu'il était à `until` (seuls comptent les matchs
-// commencés avant) : flèche ▲▼ de « Ta place » sur l'accueil.
-export async function getRankingUntil(
-  supabase: SupabaseClient,
-  until: Date
-): Promise<RankingEntry[]> {
-  const rows = await fetchTotals(supabase, { range: { start: new Date(0), end: until } });
-  return toRanking(rows, (row) => Number(row.week_nhl_points) + Number(row.week_magnus_points));
 }
 
 // Place d'un joueur : 1 + le nombre de joueurs qui ont strictement plus de
@@ -108,61 +82,64 @@ export function rankOf(ranking: RankingEntry[], userId: string): number | null {
   return 1 + ranking.filter((e) => e.totalPoints > me.totalPoints).length;
 }
 
-// Gagnant(s) d'un classement de semaine : le meilleur score, s'il est
-// strictement positif (ex æquo : tous les joueurs à égalité, 3 au maximum).
-export function weekWinners(ranking: RankingEntry[]): RankingEntry[] {
-  const best = ranking[0]?.totalPoints ?? 0;
-  if (best <= 0) return [];
-  return ranking.filter((entry) => entry.totalPoints === best).slice(0, 3);
+// Équipe préférée des joueurs qui en ont une (couleur de leur palet).
+async function favoriteTeams(supabase: SupabaseClient, userIds?: string[]): Promise<Map<string, string>> {
+  const query = supabase.from("profiles").select("id, favorite_team").not("favorite_team", "is", null);
+  const { data } = await (userIds ? query.in("id", userIds) : query);
+  return new Map((data ?? []).map((p) => [p.id as string, p.favorite_team as string]));
 }
 
-export type WeeklyRankings = {
-  general: LeagueRankings;
-  week: LeagueRankings;
-  weekBounds: WeekBounds;
-  lastWeek: LeagueRankings;
-};
-
-// Classement général par compétition (les picks Coupe Stanley / meilleur
-// buteur comptent en NHL) + classements de la semaine en cours et de la
-// précédente, où ne figurent que les joueurs ayant au moins un pronostic
-// noté dans la semaine. Un seul appel à la base.
-export async function getLeagueRankingsWithWeekly(
-  supabase: SupabaseClient,
-  now: Date = new Date()
-): Promise<WeeklyRankings> {
-  const rows = await fetchTotals(supabase, { now });
-  const nhl = (row: TotalsRow) => row.nhl_points;
-  const magnus = (row: TotalsRow) => row.magnus_points;
-
+function toPlayer(row: TotalsRow, favorites: Map<string, string>): PlayerPoints {
   return {
-    general: { nhl: toRanking(rows, nhl), magnus: toRanking(rows, magnus) },
-    week: {
-      nhl: toRanking(
-        rows.filter((r) => Number(r.week_nhl_count) > 0),
-        (r) => r.week_nhl_points,
-        nhl
-      ),
-      magnus: toRanking(
-        rows.filter((r) => Number(r.week_magnus_count) > 0),
-        (r) => r.week_magnus_points,
-        magnus
-      ),
-    },
-    weekBounds: parisWeekBounds(now, 0),
-    lastWeek: {
-      nhl: toRanking(
-        rows.filter((r) => Number(r.last_week_nhl_count) > 0),
-        (r) => r.last_week_nhl_points,
-        nhl
-      ),
-      magnus: toRanking(
-        rows.filter((r) => Number(r.last_week_magnus_count) > 0),
-        (r) => r.last_week_magnus_points,
-        magnus
-      ),
-    },
+    id: row.user_id,
+    name: row.username,
+    avatarUrl: row.avatar_url ?? null,
+    favorite: favorites.get(row.user_id) ?? null,
+    nhl: Number(row.nhl_points),
+    magnus: Number(row.magnus_points),
+    weekNhl: Number(row.week_nhl_points),
+    weekMagnus: Number(row.week_magnus_points),
   };
+}
+
+const CHOICES: CompetitionChoice[] = ["tout", "nhl", "magnus"];
+
+export type WeekWinners = { ids: string[]; points: number };
+
+// Points de tous les joueurs (ou de `userIds`), saison et semaine en cours,
+// et gagnants de la semaine passée pour chaque championnat. Un seul appel à
+// la base, plus la couleur des palets.
+export async function loadPlayerPoints(
+  supabase: SupabaseClient,
+  { userIds, now = new Date() }: { userIds?: string[]; now?: Date } = {},
+): Promise<{ players: PlayerPoints[]; lastWinners: Record<CompetitionChoice, WeekWinners> }> {
+  const [rows, favorites] = await Promise.all([
+    fetchTotals(supabase, { userIds, now }),
+    favoriteTeams(supabase, userIds),
+  ]);
+  const winners = (choice: CompetitionChoice): WeekWinners => {
+    const points = (r: TotalsRow) =>
+      (choice === "magnus" ? 0 : Number(r.last_week_nhl_points)) +
+      (choice === "nhl" ? 0 : Number(r.last_week_magnus_points));
+    const best = Math.max(0, ...rows.map(points));
+    // Ex æquo : trois au maximum.
+    return { points: best, ids: best > 0 ? rows.filter((r) => points(r) === best).slice(0, 3).map((r) => r.user_id) : [] };
+  };
+  return {
+    players: rows.map((row) => toPlayer(row, favorites)),
+    lastWinners: Object.fromEntries(CHOICES.map((c) => [c, winners(c)])) as Record<CompetitionChoice, WeekWinners>,
+  };
+}
+
+// Points de la saison de tous les joueurs, maintenant ou tels qu'ils étaient à
+// `until` (seuls comptent alors les matchs commencés avant) : ma place sur
+// l'accueil et son mouvement de la nuit.
+export async function loadSeasonPoints(supabase: SupabaseClient, until?: Date): Promise<PlayerPoints[]> {
+  const rows = await fetchTotals(supabase, until && { range: { start: new Date(0), end: until } });
+  return rows.map((row) => {
+    const player = toPlayer(row, new Map());
+    return until ? { ...player, nhl: player.weekNhl, magnus: player.weekMagnus } : player;
+  });
 }
 
 const FAR_FUTURE = new Date("2100-01-01T00:00:00Z");
@@ -192,9 +169,6 @@ async function seasonBonus(
   return bonus;
 }
 
-const seasonTotal = (row: TotalsRow) =>
-  Number(row.nhl_points) + Number(row.magnus_points);
-
 export type Competition = "nhl" | "magnus";
 
 // Colonnes de la période (création de la ligue → maintenant, ou semaine)
@@ -206,23 +180,17 @@ function rangeCount(row: TotalsRow, competition: Competition): number {
   return Number(competition === "nhl" ? row.week_nhl_count : row.week_magnus_count);
 }
 
-export type LeagueCompetitionRankings = Record<
-  Competition,
-  {
-    // Membres qui jouent dans cette compétition, classés.
-    ranking: RankingEntry[];
-    // Membres qui n'y ont jamais parié : listés à part, pas classés à 0.
-    notPlaying: RankingEntry[];
-  }
->;
+// Membres d'une ligue classés dans chaque compétition ; ceux qui n'y ont
+// jamais parié n'y figurent pas.
+export type LeagueCompetitionRankings = Record<Competition, { ranking: RankingEntry[] }>;
 
 // Classement d'une ligue, séparé NHL / Ligue Magnus (certains ne parient
-// que sur l'une des deux). Seuls comptent les matchs joués depuis la
-// création de la ligue : tout le monde y repart de 0, y compris ceux qui la
-// rejoignent plus tard. Les bonus de saison (Coupe Stanley, meilleur
-// buteur) comptent en NHL. L'anneau de l'avatar reste celui des points de
-// toute la saison. `until` : classement tel qu'il était à cette date (seuls
-// comptent les matchs commencés avant), pour le récap du matin.
+// que sur l'une des deux), pour les notifications. Seuls comptent les matchs
+// joués depuis la création de la ligue : tout le monde y repart de 0, y
+// compris ceux qui la rejoignent plus tard. Les bonus de saison (Coupe
+// Stanley, meilleur buteur) comptent en NHL. `until` : classement tel qu'il
+// était à cette date (seuls comptent les matchs commencés avant), pour le
+// récap du matin.
 export async function getLeagueCompetitionRankings(
   supabase: SupabaseClient,
   userIds: string[],
@@ -241,59 +209,70 @@ export async function getLeagueCompetitionRankings(
     const plays = (row: TotalsRow) =>
       rangeCount(row, competition) > 0 ||
       Number(competition === "nhl" ? row.nhl_points : row.magnus_points) > 0;
-    return {
-      ranking: toRanking(
-        rows.filter(plays),
-        (row) => rangePoints(row, competition) + bonusOf(row),
-        seasonTotal
-      ),
-      notPlaying: toRanking(
-        rows.filter((row) => !plays(row)),
-        () => 0,
-        seasonTotal
-      ),
-    };
+    return { ranking: toRanking(rows.filter(plays), (row) => rangePoints(row, competition) + bonusOf(row)) };
   };
   return { nhl: build("nhl"), magnus: build("magnus") };
 }
 
-// Compétition à afficher d'abord pour un joueur : celle où il joue (la
-// plus fournie en points s'il joue aux deux), sinon la plus jouée de la
-// ligue.
-export function mainCompetition(
-  rankings: LeagueCompetitionRankings,
-  userId: string
-): Competition {
-  const mine = (c: Competition) =>
-    rankings[c].ranking.find((entry) => entry.userId === userId);
-  const nhl = mine("nhl");
-  const magnus = mine("magnus");
-  if (nhl && magnus) return magnus.totalPoints > nhl.totalPoints ? "magnus" : "nhl";
-  if (nhl || magnus) return nhl ? "nhl" : "magnus";
-  return rankings.magnus.ranking.length > rankings.nhl.ranking.length ? "magnus" : "nhl";
+// Un membre d'une ligue, avec ses points depuis la création de la ligue
+// (`row`) et cette semaine (`week`). Les bonus de saison (Coupe Stanley,
+// meilleur buteur) comptent en NHL.
+function toMember(
+  row: TotalsRow,
+  week: TotalsRow | undefined,
+  favorites: Map<string, string>,
+  bonus: Map<string, number>,
+): PlayerPoints {
+  return {
+    ...toPlayer(row, favorites),
+    // Avec `range`, les colonnes week_* portent sur la période demandée.
+    nhl: rangePoints(row, "nhl") + (bonus.get(row.user_id) ?? 0),
+    magnus: rangePoints(row, "magnus"),
+    weekNhl: week ? rangePoints(week, "nhl") : 0,
+    weekMagnus: week ? rangePoints(week, "magnus") : 0,
+  };
 }
 
-// Classements de la semaine en cours d'une ligue, par compétition (la
-// semaine commence au plus tôt à la création de la ligue).
-export async function getLeagueWeekRankings(
+// Points des membres d'une ligue : tout le monde y part de 0 le jour de sa
+// création, y compris ceux qui la rejoignent plus tard.
+export async function loadLeaguePoints(
   supabase: SupabaseClient,
   userIds: string[],
   since: Date,
-  now: Date = new Date()
-): Promise<Record<Competition, RankingEntry[]>> {
+  now: Date = new Date(),
+): Promise<PlayerPoints[]> {
   const week = parisWeekBounds(now, 0);
-  const rows = await fetchTotals(supabase, {
-    userIds,
-    range: {
-      start: new Date(Math.max(week.start.getTime(), since.getTime())),
-      end: week.end,
-    },
-  });
-  const build = (competition: Competition) =>
-    toRanking(
-      rows.filter((row) => rangeCount(row, competition) > 0),
-      (row) => rangePoints(row, competition),
-      seasonTotal
-    );
-  return { nhl: build("nhl"), magnus: build("magnus") };
+  const [rows, weekRows, bonus, favorites] = await Promise.all([
+    fetchTotals(supabase, { userIds, range: { start: since, end: FAR_FUTURE } }),
+    fetchTotals(supabase, {
+      userIds,
+      // La semaine d'une ligue toute neuve commence le jour de sa création.
+      range: { start: new Date(Math.max(week.start.getTime(), since.getTime())), end: week.end },
+    }),
+    seasonBonus(supabase, userIds),
+    favoriteTeams(supabase, userIds),
+  ]);
+  const thisWeek = new Map(weekRows.map((row) => [row.user_id, row]));
+  return rows.map((row) => toMember(row, thisWeek.get(row.user_id), favorites, bonus));
+}
+
+// La même chose pour plusieurs ligues d'un coup, sans la semaine (affiches de
+// Mes ligues, accueil) ; rendu dans le même ordre. `until` : tels qu'ils
+// étaient à cette date.
+export async function loadLeaguesPoints(
+  supabase: SupabaseClient,
+  leagues: { memberIds: string[]; createdAt: string }[],
+  until: Date = FAR_FUTURE,
+): Promise<PlayerPoints[][]> {
+  const everyone = [...new Set(leagues.flatMap((l) => l.memberIds))];
+  const [rows, bonus, favorites] = await Promise.all([
+    Promise.all(
+      leagues.map((l) =>
+        fetchTotals(supabase, { userIds: l.memberIds, range: { start: new Date(l.createdAt), end: until } }),
+      ),
+    ),
+    seasonBonus(supabase, everyone),
+    favoriteTeams(supabase, everyone),
+  ]);
+  return rows.map((members) => members.map((row) => toMember(row, undefined, favorites, bonus)));
 }

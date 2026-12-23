@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronRight, Target, X } from "lucide-react";
-import { isPublicPath } from "@/lib/publicPaths";
+import { Target, X } from "lucide-react";
+import { isBarePath } from "@/lib/barePaths";
 import { msUntilRollEnds } from "@/lib/pointsRoll";
 
 type Item = { id: string; points: number; exact: boolean };
@@ -37,14 +37,14 @@ function takeNew(userId: string, items: Item[]): Item[] {
   }
 }
 
-// Bandeau qui glisse depuis le haut à l'ouverture de l'appli quand des
-// pronostics ont été notés depuis la dernière visite : "+212 pts, 3 matchs
-// notés, 1 score exact". Vérifie au chargement et au retour au premier plan
+// Bandeau qui glisse depuis le haut à l'ouverture de l'appli quand des pronos
+// ont été notés depuis la dernière visite : « +212 pts, 3 matchs notés,
+// 1 score exact ». Vérifie au chargement et au retour au premier plan
 // (l'appli reste souvent ouverte en arrière-plan pendant les matchs).
 export default function PointsToast() {
   const pathname = usePathname();
   const router = useRouter();
-  const hidden = isPublicPath(pathname);
+  const hidden = isBarePath(pathname);
   const [toast, setToast] = useState<Toast | null>(null);
   const [leaving, setLeaving] = useState(false);
   const lastCheck = useRef(0);
@@ -111,7 +111,7 @@ export default function PointsToast() {
 
   if (!toast || hidden) return null;
 
-  const gained = toast.points > 0;
+  const { points, count, exact } = toast;
 
   return (
     <div
@@ -123,54 +123,45 @@ export default function PointsToast() {
           setLeaving(false);
         }
       }}
-      className={`fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.5rem)] z-[70] mx-auto max-w-md ${
+      className={`fixed inset-x-3 top-[calc(env(safe-area-inset-top)+6px)] z-[70] mx-auto max-w-md ${
         leaving ? "animate-toast-out" : "animate-toast-in"
       }`}
     >
-      <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-neutral-900/90 p-3 pr-2 shadow-2xl shadow-black/60 ring-1 ring-sky-500/20 backdrop-blur-md">
-        <Link
-          href="/notifications"
-          onClick={dismiss}
-          className="flex min-w-0 flex-1 items-center gap-3"
-        >
-          <div
-            className={`flex h-12 min-w-14 shrink-0 flex-col items-center justify-center rounded-xl px-2 ${
-              gained ? "bg-sky-500/15 text-sky-300" : "bg-neutral-800 text-neutral-400"
+      <div
+        className="flex items-center rounded-[20px] pl-4 pr-1"
+        style={{
+          background: "linear-gradient(180deg, #2a2e36, #191c21)",
+          boxShadow: "inset 0 1px 0 rgba(255,255,255,0.18), 0 2px 0 #020304, 0 18px 40px rgba(0,0,0,0.6)",
+        }}
+      >
+        <Link href="/notifications" onClick={dismiss} className="flex min-h-[66px] min-w-0 flex-1 items-center gap-3.5">
+          <span
+            className={`font-poster whitespace-nowrap text-[25px] leading-8 ${
+              exact > 0 ? "text-gold" : points > 0 ? "text-ink" : "text-mute"
             }`}
           >
-            <span className="font-display text-2xl leading-none tracking-wide">
-              {gained ? `+${toast.points}` : "0"}
+            {points > 0 ? `+${points}` : "0"} {points > 1 ? "pts" : "pt"}
+          </span>
+          <span className="min-w-0 text-[15px] leading-[19px]">
+            <span className="block font-semibold">
+              {count} {count > 1 ? "matchs comptés" : "match compté"}
             </span>
-            <span className="text-[10px] font-medium uppercase tracking-wide opacity-80">
-              pts
-            </span>
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-neutral-100">
-              {toast.count} match{toast.count > 1 ? "s" : ""} noté
-              {toast.count > 1 ? "s" : ""}
-              {!gained && " · pas de points cette fois"}
-            </p>
-            <p className="mt-0.5 flex items-center gap-1 text-xs text-neutral-400">
-              {toast.exact > 0 && (
-                <span className="inline-flex items-center gap-1 font-medium text-amber-300">
-                  <Target size={13} aria-hidden="true" />
-                  {toast.exact} score{toast.exact > 1 ? "s" : ""} exact
-                  {toast.exact > 1 ? "s" : ""} ·
-                </span>
+            <span className={`flex items-center gap-1 ${exact > 0 ? "text-gold" : "text-mute"}`}>
+              {exact > 0 ? (
+                <>
+                  <Target size={15} strokeWidth={2.3} aria-hidden="true" />
+                  {exact} {exact > 1 ? "scores exacts" : "score exact"}
+                </>
+              ) : points > 0 ? (
+                "voir le détail"
+              ) : (
+                "ça ira mieux la prochaine fois"
               )}
-              Voir le détail
-              <ChevronRight size={13} aria-hidden="true" />
-            </p>
-          </div>
+            </span>
+          </span>
         </Link>
-        <button
-          type="button"
-          onClick={dismiss}
-          aria-label="Fermer"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-neutral-200"
-        >
-          <X size={16} aria-hidden="true" />
+        <button type="button" onClick={dismiss} aria-label="Fermer" className="grid h-11 w-11 flex-none place-items-center text-mute">
+          <X size={20} strokeWidth={2.3} aria-hidden="true" />
         </button>
       </div>
     </div>

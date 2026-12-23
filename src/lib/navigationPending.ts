@@ -1,6 +1,7 @@
-// Onglet vers lequel on navigue (null = aucune navigation en cours). Petit
-// store partagé entre BottomNav (qui le renseigne au tap) et
-// NavigationOverlay (qui affiche le squelette et l'efface à l'arrivée).
+// Page vers laquelle on navigue (null = aucune navigation en cours). Petit
+// store partagé entre ceux qui le renseignent à l'appui (BottomNav,
+// PendingLink) et NavigationOverlay, qui affiche le squelette et l'efface à
+// l'arrivée.
 let pendingHref: string | null = null;
 const listeners = new Set<() => void>();
 
@@ -19,4 +20,16 @@ export function subscribePendingHref(listener: () => void) {
   return () => {
     listeners.delete(listener);
   };
+}
+
+// Nombre de pages vues depuis l'ouverture de l'appli : au-delà d'une, la
+// flèche de retour peut remonter dans l'historique (voir BackLink).
+let pagesSeen = 0;
+
+export function notePage() {
+  pagesSeen += 1;
+}
+
+export function cameFromInside() {
+  return pagesSeen > 1;
 }

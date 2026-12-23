@@ -17,21 +17,22 @@ export async function joinLeagueByCode(
   rawCode: string,
 ): Promise<JoinResult> {
   const code = rawCode.trim().toUpperCase();
-  if (!code) return { ok: false, error: "Le code d'invitation est requis." };
+  if (!code) return { ok: false, error: "Un code compte 6 caractères." };
 
   const { data: league } = await supabase
     .from("leagues")
     .select("id, name, owner_id")
     .eq("code", code)
     .maybeSingle();
-  if (!league) return { ok: false, error: "Aucune ligue ne correspond à ce code." };
+  if (!league) return { ok: false, error: "Aucune ligue n’a ce code. Vérifie avec tes potes." };
 
   const { error } = await supabase
     .from("league_members")
     .insert({ league_id: league.id, user_id: userId });
   if (error) {
     if (error.code === "23505") return { ok: true, leagueId: league.id, alreadyMember: true };
-    return { ok: false, error: error.message };
+    console.error("Rejoindre une ligue :", error.message);
+    return { ok: false, error: "Une erreur est survenue, réessaie plus tard." };
   }
 
   if (league.owner_id !== userId) {

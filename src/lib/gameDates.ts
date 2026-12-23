@@ -19,8 +19,8 @@ export type Game = {
   isProvisional?: boolean;
   // Côté Magnus : match en cours sans score en direct (voir magnus.ts).
   scoreUnavailable?: boolean;
-  // Côté NHL : match terminé en prolongation ou aux tirs au but (le score
-  // final compte alors le but décisif, pas le temps réglementaire).
+  // Match terminé en prolongation ou aux tirs au but (le score final compte
+  // alors le but décisif, pas le temps réglementaire).
   endedIn?: "OT" | "SO";
 };
 
@@ -88,6 +88,15 @@ export function matchDayKey(iso: string): string {
   return PARIS_DATE_KEY_FORMAT.format(new Date(new Date(iso).getTime() - MATCH_DAY_SHIFT_MS));
 }
 
+// Jour dont on parle, pour les mots « ce soir », « hier soir » et « demain » :
+// il change à 5 h. Au réveil, la nuit qui vient de finir est déjà « hier
+// soir », même si ses matchs sont encore ceux du jour (matchDayKey).
+const SPOKEN_DAY_SHIFT_MS = 5 * 60 * 60 * 1000;
+
+export function spokenDay(now: Date): string {
+  return PARIS_DATE_KEY_FORMAT.format(new Date(now.getTime() - SPOKEN_DAY_SHIFT_MS));
+}
+
 // Jour AAAA-MM-JJ décalé de `days` jours.
 export function addDays(dayKey: string, days: number): string {
   const date = new Date(`${dayKey}T12:00:00Z`);
@@ -97,18 +106,4 @@ export function addDays(dayKey: string, days: number): string {
 
 export function isDayKey(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
-}
-
-// "Ce soir · 20:30", "Cette nuit · 01:00", "Demain · 19:00", "ven. 17 oct. · 01:00".
-export function kickoffLabel(iso: string, now: Date = new Date()): string {
-  const time = formatTime(iso);
-  const days = Math.round(
-    (Date.parse(parisDateKey(iso)) - Date.parse(parisDateKey(now.toISOString()))) / 86400000,
-  );
-  const hour = Number(time.slice(0, 2));
-  if (days === 0 && hour < 6) return `Cette nuit · ${time}`;
-  if (days === 0) return `${hour >= 17 ? "Ce soir" : "Aujourd'hui"} · ${time}`;
-  if (days === 1 && hour < 12) return `Cette nuit · ${time}`;
-  if (days === 1) return `Demain · ${time}`;
-  return `${formatDayLabel(iso)} · ${time}`;
 }

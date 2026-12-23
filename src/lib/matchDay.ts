@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   getGamesForDay as getNhlGamesForDay,
@@ -15,9 +16,11 @@ import {
   getLeagueAverageGoals as getMagnusLeagueAverageGoals,
   getTeamStats as getMagnusTeamStats,
 } from "./magnusStats";
-import { calculatePointsBreakdown, estimateWinPoints, expectedGoals, scoreProbabilityGrid } from "./scoring";
+import { expectedGoals } from "./scoring";
 import { isFinished, isLive, matchDayKey, type Game } from "./gameDates";
-import type { CardPrediction, DayStat, FriendPick, LeagueDay, MatchDay, Stakes, WinPoints } from "./matchDayTypes";
+import type { CardPrediction, DayStat, FriendPick, LeagueDay, MatchDay } from "./matchDayTypes";
+import type { Odds } from "./odds";
+import type { CompetitionChoice } from "./competitionChoice";
 import { createAdminClient } from "@/utils/supabase/admin";
 
 // Chargement d'un jour de match de la page Matchs (NHL + Ligue Magnus), côté
@@ -25,34 +28,14 @@ import { createAdminClient } from "@/utils/supabase/admin";
 // /api/match-day quand on change de jour. Chaque source a son .catch() : une
 // compétition en panne ne bloque pas l'autre.
 
-function winPointsFor(game: Game, stats: Map<string, TeamStats>, leagueAvg: number): WinPoints | null {
-  const home = stats.get(game.homeTeam.abbrev);
-  const away = stats.get(game.awayTeam.abbrev);
-  if (!home || !away || !Number.isFinite(leagueAvg)) return null;
-  const preview = estimateWinPoints(home, away, leagueAvg);
-  return Number.isFinite(preview.homePoints) && Number.isFinite(preview.awayPoints) ? preview : null;
-}
-
-// Points en jeu pour un pronostic, calculés comme à la notation (scoring.ts)
-// avec les stats du moment.
-function stakesFor(
-  game: Game,
-  prediction: CardPrediction,
-  stats: Map<string, TeamStats>,
-  leagueAvg: number,
-): Stakes | null {
+// Buts attendus d'un match avec les stats du moment, comme à la notation
+// (scoring.ts). Le reste (chances, points, bonus) se calcule sur le téléphone.
+function oddsFor(game: Game, stats: Map<string, TeamStats>, leagueAvg: number): Odds | null {
   const home = stats.get(game.homeTeam.abbrev);
   const away = stats.get(game.awayTeam.abbrev);
   if (!home || !away || !Number.isFinite(leagueAvg)) return null;
   const { lambdaHome, lambdaAway } = expectedGoals(home, away, leagueAvg);
-  if (!Number.isFinite(lambdaHome) || !Number.isFinite(lambdaAway)) return null;
-  return calculatePointsBreakdown({
-    predictedHome: prediction.home_score,
-    predictedAway: prediction.away_score,
-    actualHome: prediction.home_score,
-    actualAway: prediction.away_score,
-    grid: scoreProbabilityGrid(lambdaHome, lambdaAway),
-  });
+  return Number.isFinite(lambdaHome) && Number.isFinite(lambdaAway) ? { home: lambdaHome, away: lambdaAway } : null;
 }
 
 // Matchs sur lesquels on peut encore parier : pas commencés, confirmés.
@@ -68,8 +51,9 @@ async function nextGameDay(upcoming: Game[], day: string, season: () => Promise<
   return later(upcoming) ?? later(await season().catch(() => []));
 }
 
-// Potes du joueur : ses amis et les membres de ses ligues.
-async function friendIds(userId: string): Promise<string[]> {
+// Potes du joueur : ses amis et les membres de ses ligues. L'accueil charge
+// deux soirées : une seule lecture pour les deux.
+const friendIds = cache(async (userId: string): Promise<string[]> => {
   const admin = createAdminClient();
   const [{ data: friendships }, { data: memberships }] = await Promise.all([
     admin
@@ -88,7 +72,7 @@ async function friendIds(userId: string): Promise<string[]> {
   }
   ids.delete(userId);
   return [...ids];
-}
+});
 
 // Pronos des potes sur ces matchs. Lus avec le client admin (les règles de
 // la base ne montrent les pronos des autres qu'une fois notés), mais révélés
@@ -181,18 +165,31 @@ export async function loadMatchDay({
   userId,
   day: requested,
   today,
+  choice = "tout",
 }: {
   supabase: SupabaseClient;
   userId: string | null;
   // null : le jour par défaut (voir defaultDay).
   day: string | null;
   today: string;
+  // Championnat suivi par le joueur : le jour par défaut est un soir où il y
+  // joue. Les matchs des deux championnats sont renvoyés dans tous les cas.
+  choice?: CompetitionChoice;
 }): Promise<MatchDay> {
   const now = Date.now();
   const [sources, firstGames] = await Promise.all([loadSources(), gamesOf(requested ?? today, today)]);
+  const followed = (nhl: Game[], magnus: Game[]) => [
+    ...(choice === "magnus" ? [] : nhl),
+    ...(choice === "nhl" ? [] : magnus),
+  ];
   const day =
     requested ??
-    defaultDay(today, [...firstGames.nhl, ...firstGames.magnus], [...sources.nhlUpcoming, ...sources.magnusUpcoming], now);
+    defaultDay(
+      today,
+      followed(firstGames.nhl, firstGames.magnus),
+      followed(sources.nhlUpcoming, sources.magnusUpcoming),
+      now,
+    );
   const games = day === (requested ?? today) ? firstGames : await gamesOf(day, today);
 
   const ids = [...games.nhl, ...games.magnus].map((g) => g.id);
@@ -200,7 +197,7 @@ export async function loadMatchDay({
     userId && ids.length > 0
       ? supabase
           .from("predictions")
-          .select("game_id, away_score, home_score, boosted, points, is_exact_score")
+          .select("game_id, away_score, home_score, boosted, points, is_exact_score, base_points, bonus_points, updated_at")
           .eq("user_id", userId)
           .in("game_id", ids)
       : Promise.resolve({ data: [] }),
@@ -223,8 +220,7 @@ export async function loadMatchDay({
     const out: LeagueDay = {
       games: list,
       predictions: {},
-      winPoints: {},
-      stakes: {},
+      odds: {},
       friends: {},
       friendCounts: {},
       nextDay: null,
@@ -237,13 +233,9 @@ export async function loadMatchDay({
       if (friendPicks) out.friends[game.id] = friendPicks;
       const friendCount = friendData?.counts.get(game.id);
       if (friendCount) out.friendCounts[game.id] = friendCount;
-      if (!isLive(game) && !isFinished(game)) {
-        const wp = winPointsFor(game, stats, leagueAvg);
-        if (wp) out.winPoints[game.id] = wp;
-      }
-      if (prediction && !isFinished(game)) {
-        const stakes = stakesFor(game, prediction, stats, leagueAvg);
-        if (stakes) out.stakes[game.id] = stakes;
+      if (!isFinished(game)) {
+        const odds = oddsFor(game, stats, leagueAvg);
+        if (odds) out.odds[game.id] = odds;
       }
     }
     if (list.length === 0) out.nextDay = await nextGameDay(upcoming, day, season);
@@ -276,7 +268,7 @@ export async function loadMatchDay({
       "Pas de match de Ligue Magnus ce jour-là.",
     ),
   ]);
-  return { day, nhl, magnus };
+  return { day, at: now, nhl, magnus };
 }
 
 // Bilan de chaque jour pronostiqué par le joueur, pour le bandeau des jours.

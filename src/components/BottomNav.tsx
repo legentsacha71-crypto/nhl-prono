@@ -1,11 +1,11 @@
 "use client";
 
-import { useSyncExternalStore, type CSSProperties } from "react";
+import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { House, Trophy, User, Users } from "lucide-react";
 import HockeyStick from "@/components/icons/HockeyStick";
-import { isPublicPath } from "@/lib/publicPaths";
+import { isBarePath } from "@/lib/barePaths";
 import {
   getPendingHref,
   setPendingHref,
@@ -30,6 +30,11 @@ function activeIndex(path: string) {
   );
 }
 
+// La page d'un autre joueur n'est pas mon profil : on y vient d'un classement,
+// d'une ligue ou des amis, et l'onglet d'où l'on vient reste allumé.
+const PLAYER_PAGE = /^\/profil\/./;
+const RANKING = items.findIndex((item) => item.href === "/ranking");
+
 // Barre "liquid" : l'onglet actif monte dans un cercle qui dépasse de la
 // barre, dans une encoche découpée dans la barre (voir .nav-liquid-* dans
 // globals.css), et les deux glissent d'un onglet à l'autre. Rendue une seule
@@ -50,11 +55,15 @@ export default function BottomNav() {
     () => false,
   );
 
-  if (isPublicPath(pathname)) return null;
-
   // L'onglet touché s'allume (et le cercle part) tout de suite, sans attendre
   // l'arrivée de la page.
-  const current = activeIndex(pendingHref ?? pathname);
+  const path = pendingHref ?? pathname;
+  // Ouverte directement (lien, notification) : Classement.
+  const [last, setLast] = useState(RANKING);
+  const current = PLAYER_PAGE.test(path) ? last : activeIndex(path);
+  if (current !== last) setLast(current);
+
+  if (isBarePath(pathname)) return null;
 
   // Dans cette version de Next.js, <Link> conserve la position de scroll par
   // défaut (au lieu de remonter en haut) tant que la page cible reste dans
@@ -64,7 +73,7 @@ export default function BottomNav() {
   return (
     <nav
       aria-hidden={typing || undefined}
-      className={`nav-liquid fixed inset-x-0 bottom-0 z-50 pb-[env(safe-area-inset-bottom)] ${
+      className={`nav-liquid font-bar fixed inset-x-0 bottom-0 z-50 pb-[env(safe-area-inset-bottom)] ${
         typing ? "pointer-events-none translate-y-full opacity-0" : ""
       }`}
       style={{ "--nav-i": Math.max(current, 0) } as CSSProperties}

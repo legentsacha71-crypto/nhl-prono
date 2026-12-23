@@ -1,54 +1,59 @@
-const RULES = [
+import { CirclePlay, Target, Timer, Trophy, X, type LucideIcon } from "lucide-react";
+import Legal from "@/components/Legal";
+
+const RULES: { icon: LucideIcon; title: string; text: string }[] = [
   {
-    icon: "🏒",
-    title: "Pronostique le score",
-    text: "Avant chaque match, indique le score exact que tu prédis.",
+    icon: CirclePlay,
+    title: "Devine le score",
+    text: "Touche l’équipe qui gagne, puis ajuste le score. Tu peux le changer jusqu’au début du match.",
   },
   {
-    icon: "🏆",
+    icon: Trophy,
     title: "Bon vainqueur",
-    text: "Tu marques des points — d'autant plus que l'équipe gagnante était outsider.",
+    text: "Tu marques des points. Moins l’équipe était favorite, plus tu en marques.",
   },
   {
-    icon: "🎯",
+    icon: Target,
     title: "Score exact",
-    text: "Bonus en plus, encore plus gros si le score était improbable.",
+    text: "Un bonus en plus, de 15 à 300 points\u00a0: plus le score était rare, plus il est gros.",
   },
   {
-    icon: "❌",
+    icon: X,
     title: "Mauvais vainqueur",
-    text: "0 point, pas de demi-mesure.",
+    text: "0 point.",
   },
   {
-    icon: "⏱️",
-    title: "Temps réglementaire",
-    text: "Seul le score après 60 minutes compte : ni la prolongation, ni les tirs au but. À 2-2 après le 3e tiers, le bon prono est le nul 2-2, même si une équipe gagne ensuite.",
+    icon: Timer,
+    title: "60 minutes",
+    text: "On compte le score après 60 minutes de jeu, sans la prolongation ni les tirs au but. À 2-2 après le 3e tiers, le bon prono est 2-2, même si une équipe gagne ensuite.",
   },
 ];
 
-export function RulesList() {
+export function RulesList({ legal = true }: { legal?: boolean }) {
   return (
-    <ul className="space-y-3">
-      {RULES.map((rule) => (
-        <li
-          key={rule.title}
-          className="-mx-1.5 flex items-start gap-3 rounded-lg px-1.5 py-1 transition-colors duration-150 hover:bg-neutral-800/50"
-        >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-neutral-800 to-neutral-900 text-base shadow-inner ring-1 ring-neutral-700/50">
-            {rule.icon}
-          </span>
-          <span className="text-sm text-neutral-300">
-            <span className="font-medium text-neutral-100">
-              {rule.title}
-            </span>{" "}
-            — {rule.text}
-          </span>
-        </li>
-      ))}
-      <li className="pt-1 text-[11px] leading-snug text-neutral-500">
-        Jeu gratuit, sans argent en jeu. La Nuit Hockey est une appli indépendante, non affiliée à la
-        NHL ni à la FFHG (Ligue Magnus), et non approuvée par elles.
-      </li>
-    </ul>
+    <>
+      <ul className="space-y-4">
+        {RULES.map(({ icon: Icon, title, text }) => (
+          <li key={title} className="flex items-start gap-3.5">
+            <span
+              className="relief grid h-11 w-11 flex-none place-items-center rounded-[14px]"
+              style={{ background: "linear-gradient(180deg, #343842, #17191e)" }}
+            >
+              <Icon
+                size={21}
+                strokeWidth={2.2}
+                aria-hidden="true"
+                className={title === "Score exact" ? "text-gold" : undefined}
+              />
+            </span>
+            <span className="text-base leading-[21px] text-soft">
+              <span className="font-title block text-[17px] leading-[22px] text-ink">{title}</span>
+              {text}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {legal && <Legal className="mt-5" />}
+    </>
   );
 }

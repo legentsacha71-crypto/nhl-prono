@@ -31,6 +31,8 @@ export type ChatMessage = {
   userId: string;
   username: string;
   avatarUrl: string | null;
+  // Équipe préférée : couleur du palet quand il n'y a pas de photo.
+  favorite: string | null;
   createdAt: string;
   body: string;
   exact: ExactScoreEvent | null;
@@ -101,10 +103,10 @@ type MessageRow = {
   body: string;
   created_at: string;
   user_id: string;
-  profiles: { username: string; avatar_url: string | null } | null;
+  profiles: { username: string; avatar_url: string | null; favorite_team: string | null } | null;
 };
 
-export const MESSAGE_COLUMNS = "id, body, created_at, user_id, profiles(username, avatar_url)";
+export const MESSAGE_COLUMNS = "id, body, created_at, user_id, profiles(username, avatar_url, favorite_team)";
 
 export function toChatMessage(row: MessageRow): ChatMessage {
   return {
@@ -112,6 +114,7 @@ export function toChatMessage(row: MessageRow): ChatMessage {
     userId: row.user_id,
     username: row.profiles?.username ?? "?",
     avatarUrl: row.profiles?.avatar_url ?? null,
+    favorite: row.profiles?.favorite_team ?? null,
     createdAt: row.created_at,
     body: row.body,
     exact: parseExactEvent(row.body),
@@ -185,16 +188,15 @@ export async function lastMessagesByLeague(
   return last;
 }
 
-// Texte court d'un prono partagé (aperçus, notifs).
+// Texte d'un prono partagé, dans la notif envoyée à la ligue.
 export function pronoText(p: PronoShare): string {
   return `🏒 Prono ${p.homeAbbrev} ${p.homeScore}-${p.awayScore} ${p.awayAbbrev}`;
 }
 
+// Dernier message d'une ligue, sur une ligne (page Chat).
 export function messagePreview(message: ChatMessage): string {
-  if (message.prono) return `${message.username} : ${pronoText(message.prono)}`;
-  if (message.exact) {
-    const e = message.exact;
-    return `🎯 ${message.username} : score exact ${e.homeAbbrev} ${e.homeScore}-${e.awayScore} ${e.awayAbbrev}`;
-  }
+  const match = (m: ExactScoreEvent | PronoShare) => `${m.homeAbbrev} ${m.homeScore}-${m.awayScore} ${m.awayAbbrev}`;
+  if (message.prono) return `${message.username} : prono ${match(message.prono)}`;
+  if (message.exact) return `${message.username} a trouvé le score exact, ${match(message.exact)}`;
   return `${message.username} : ${message.body}`;
 }

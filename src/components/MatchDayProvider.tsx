@@ -4,8 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { addDays } from "@/lib/gameDates";
 import type { MatchDay } from "@/lib/matchDayTypes";
 
-// Jour choisi dans le bandeau de la page Matchs, et ses matchs. Le premier
-// jour vient du serveur ; ensuite, toucher un jour ne charge que ses matchs
+// Soir choisi dans la page Matchs, et ses matchs. Le premier vient du
+// serveur ; ensuite, changer de soir ne charge que ses matchs
 // (/api/match-day), sans recharger la page. Les jours déjà vus restent en
 // mémoire, et les deux voisins du jour affiché sont préchargés : passer à
 // hier ou demain est instantané. Un jour vu il y a plus d'une minute est
@@ -16,6 +16,7 @@ const FRESH_MS = 60_000;
 type Entry = { data: MatchDay; at: number };
 
 type Ctx = {
+  // Le jour dont on parle (spokenDay).
   today: string;
   day: string;
   data: MatchDay | null;
